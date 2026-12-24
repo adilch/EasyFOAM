@@ -8,13 +8,24 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import types
 import typing
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from easyfoam import __version__
+
 PROJECT_FILE = "easyfoam.json"
 FORMAT_VERSION = 1
+
+
+class ProjectFileError(ValueError):
+    """A project file that cannot be read."""
+
+
+class NewerProjectError(ValueError):
+    """A project file with settings of a newer EasyFOAM, which saving it here would take away."""
 
 FACES = ("xMin", "xMax", "yMin", "yMax", "zMin", "zMax")
 #: patch types whose boundary condition is dictated by the mesh
@@ -356,20 +367,45 @@ class Project:
         return dataclasses.asdict(self)
 
     def save(self, case_dir: Path) -> Path:
-        case_dir = Path(case_dir)
-        case_dir.mkdir(parents=True, exist_ok=True)
-        path = case_dir / PROJECT_FILE
-        path.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        """Write the project file, whole or not at all; what it held before is kept as an earlier version.
+
+        Raises ``NewerProjectError`` rather than overwrite settings that only a newer EasyFOAM knows.
+        """
+        from easyfoam import storage
+
+        path = Path(case_dir) / PROJECT_FILE
+        data = {**self.to_dict(), "format_version": FORMAT_VERSION, "saved_by": __version__}
+        text = json.dumps(data, indent=2) + "\n"
+        try:
+            before = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            before = None
+        except ValueError:
+            before = ""  # not text at all: damaged
+        if before == text:
+            return path
+        if before is not None:
+            try:
+                newer = newer_settings(json.loads(before))
+            except ValueError:
+                newer = []  # damaged: nothing in it to lose
+            if newer:
+                raise NewerProjectError(newer_text(json.loads(before), newer))
+            storage.keep_version(case_dir)
+        storage.write_text_safely(path, text)
         return path
 
     @classmethod
     def from_dict(cls, data: dict) -> Project:
-        return _build(cls, data)
+        try:
+            return _build(cls, data)
+        except (TypeError, AttributeError, KeyError) as exc:  # a list where a name belongs, and the like
+            raise ProjectFileError(f"its settings are not laid out as EasyFOAM writes them ({exc})") from exc
 
     @classmethod
     def load(cls, case_dir: Path) -> Project:
-        text = (Path(case_dir) / PROJECT_FILE).read_text(encoding="utf-8")
-        return cls.from_dict(json.loads(text))
+        """Read a project. Raises ``ProjectFileError`` if its file is damaged."""
+        return cls.from_dict(read_project_file(case_dir))
 
     def boundary_for(self, patch: str, patch_type: str) -> Boundary:
         """The boundary condition to apply to a mesh patch."""
@@ -392,6 +428,70 @@ def default_boundary(patch: str, patch_type: str) -> Boundary:
     if "outlet" in lowered or "outflow" in lowered:
         return Boundary(kind="pressureOutlet")
     return Boundary(kind="slip")
+
+
+# --- the file itself ---------------------------------------------------------------
+
+
+def read_project_file(case_dir: Path) -> dict:
+    """What a project file holds. Raises ``ProjectFileError`` if it is damaged."""
+    text = (Path(case_dir) / PROJECT_FILE).read_bytes()
+    try:
+        data = json.loads(text.decode("utf-8-sig"))
+    except ValueError as exc:
+        if not text.strip(b"\0 \r\n\t"):
+            raise ProjectFileError(f"{PROJECT_FILE} is empty") from exc
+        raise ProjectFileError(f"{PROJECT_FILE} is damaged or cut short") from exc
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{PROJECT_FILE} does not hold a project")
+    return data
+
+
+def _numbers(version: object) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", str(version))[:3])
+
+
+def newer_settings(data: object) -> list[str]:
+    """The settings in a project file that only a newer EasyFOAM knows: saving it here would lose them.
+
+    A setting unknown here in a file that is not newer is one that was dropped along the way: no loss.
+    """
+    if not isinstance(data, dict):
+        return []
+    newer_format = _numbers(data.get("format_version", 0)) > (FORMAT_VERSION,)
+    if not newer_format and _numbers(data.get("saved_by", 0)) <= _numbers(__version__):
+        return []
+    unknown = _unknown(Project, {k: v for k, v in data.items() if k != "saved_by"})
+    return unknown or (["its file format"] if newer_format else [])
+
+
+def newer_text(data: dict, settings: list[str]) -> str:
+    """Why a newer project is not saved here, in a sentence."""
+    named = ", ".join(settings[:4]) + (f" and {len(settings) - 4} more" if len(settings) > 4 else "")
+    by = f"EasyFOAM {data['saved_by']}" if data.get("saved_by") else "a newer EasyFOAM"
+    return f"it was saved by {by} and has settings that version {__version__} does not know: {named}"
+
+
+def _unknown(tp, value, where: str = "") -> list[str]:
+    """The names in JSON data that ``_build`` passes over, as "physics.heat"."""
+    origin = typing.get_origin(tp)
+    if origin in (typing.Union, types.UnionType):
+        inner = [a for a in typing.get_args(tp) if a is not type(None)]
+        return [] if value is None else _unknown(inner[0], value, where)
+    if dataclasses.is_dataclass(tp) and isinstance(value, dict):
+        hints = typing.get_type_hints(tp)
+        found = []
+        for key, item in value.items():
+            name = f"{where}.{key}" if where else key
+            found += _unknown(hints[key], item, name) if key in hints else [name]
+        return found
+    if origin is list and isinstance(value, list):
+        (item,) = typing.get_args(tp)
+        return list(dict.fromkeys(name for v in value for name in _unknown(item, v, where)))
+    if origin is dict and isinstance(value, dict):
+        _, item = typing.get_args(tp)
+        return list(dict.fromkeys(name for v in value.values() for name in _unknown(item, v, where)))
+    return []
 
 
 def _build(tp, value):

@@ -27,19 +27,50 @@ from easyfoam import __version__, casegen
 from easyfoam.examples import EXAMPLES
 from easyfoam.foam.boundaryfile import read_boundary
 from easyfoam.geometry import UNITS, fit_base_mesh, import_geometry
-from easyfoam.model import PROJECT_FILE, Project
+from easyfoam.model import (
+    PROJECT_FILE,
+    Project,
+    ProjectFileError,
+    newer_settings,
+    newer_text,
+    read_project_file,
+)
 from easyfoam.pipeline import Job, prepare_mesh, prepare_run, runtime_for
 from easyfoam.runtime import detect_runtimes
+from easyfoam.storage import CaseLock, InUse, versions
 
 
 class CliError(Exception):
     pass
 
 
-def _load(case: Path) -> Project:
+def _load(case: Path, to_change: bool = False) -> Project:
+    """Read a project; one that is going to be changed must not be open elsewhere, nor come from a newer EasyFOAM."""
     if not (case / PROJECT_FILE).is_file():
         raise CliError(f"{case} is not an EasyFOAM project (no {PROJECT_FILE}); create one with 'easyfoam new'")
-    return Project.load(case)
+    try:
+        data = read_project_file(case)
+        project = Project.from_dict(data)
+    except ProjectFileError as exc:
+        kept = versions(case)
+        hint = f"; the last version kept is {kept[0].path}" if kept else ""
+        raise CliError(f"cannot read {case}: {exc}{hint}") from exc
+    newer = newer_settings(data)
+    if newer and to_change:
+        raise CliError(f"{case} is left as it is: {newer_text(data, newer)}")
+    if newer:
+        print(f"warning: {case}: {newer_text(data, newer)}", file=sys.stderr)
+    if to_change:
+        lock = CaseLock(case)
+        try:
+            lock.take()
+        except InUse as exc:
+            raise CliError(f"{case} is left as it is: {exc}; close it there first") from exc
+        _LOCKS.append(lock)  # held until this command ends
+    return project
+
+
+_LOCKS: list[CaseLock] = []
 
 
 def _run_job(case: Path, project: Project, name: str, steps, parse_step=None) -> int:
@@ -82,7 +113,7 @@ def cmd_new(args) -> int:
 
 def cmd_import_stl(args) -> int:
     case = Path(args.case)
-    project = _load(case)
+    project = _load(case, to_change=True)
     shape = import_geometry(case, Path(args.file), args.name, args.unit)
     project.shapes = [s for s in project.shapes if s.name != shape.name] + [shape]
     if args.fit:
@@ -108,7 +139,7 @@ def cmd_mesh(args) -> int:
 
 def cmd_run(args) -> int:
     case = Path(args.case)
-    project = _load(case)
+    project = _load(case, to_change=bool(args.np))
     if args.np:
         project.run.processors = args.np
         project.save(case)
@@ -225,7 +256,7 @@ def cmd_channel(args) -> int:
     from easyfoam.model import Channel
 
     case = Path(args.case)
-    project = _load(case)
+    project = _load(case, to_change=True)
     ch = Channel(section=args.section, bottom_width=args.width, depth=args.depth, side_slope=args.side_slope,
                  berm_width=args.floodplain_width, berm_depth=args.floodplain_depth,
                  berm_slope=args.floodplain_slope, diameter=args.diameter, slope=args.slope,
@@ -248,7 +279,7 @@ def cmd_terrain(args) -> int:
     from easyfoam import terrain as tr
 
     case = Path(args.case)
-    project = _load(case)
+    project = _load(case, to_change=True)
     try:
         survey = tr.read_survey(Path(args.file))
         origin = tuple(args.origin) if args.origin else tr.default_origin(survey)
@@ -269,7 +300,7 @@ def cmd_structure(args) -> int:
     from easyfoam.model import Shape
 
     case = Path(args.case)
-    project = _load(case)
+    project = _load(case, to_change=True)
     base = project.mesh.base
     st = sm.place(args.kind, base.min, base.max)
     for attribute in ("station", "bed", "y0", "width"):
@@ -469,9 +500,12 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (CliError, RuntimeError, ValueError, FileNotFoundError) as exc:
+    except (CliError, RuntimeError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    finally:
+        while _LOCKS:
+            _LOCKS.pop().release()
 
 
 if __name__ == "__main__":

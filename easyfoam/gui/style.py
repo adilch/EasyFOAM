@@ -119,6 +119,10 @@ QWidget#viewbar QToolButton {{ border: none; padding: 3px 7px; border-radius: 5p
 QWidget#viewbar QToolButton:hover {{ background: {c['hover']}; }}
 QWidget#viewbar QToolButton:checked {{ background: {c['selected']}; }}
 QWidget#navbar {{ background: transparent; }}
+QFrame#banner {{ background: {c['issues_bg']}; border: none; border-bottom: 1px solid {c['issues_border']}; }}
+QFrame#banner QLabel {{ color: {c['issues_text']}; }}
+QFrame#banner[kind="error"] {{ background: {c['invalid_bg']}; border-bottom: 2px solid {c['error']}; }}
+QFrame#banner[kind="error"] QLabel {{ color: {c['invalid_text']}; font-weight: 600; }}
 """
 
 

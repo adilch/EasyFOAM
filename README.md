@@ -8,7 +8,7 @@ Geometry, meshing, case set-up, running and results in one window, driving
 
 ![EasyFOAM workspace](docs/images/Forces.png)
 
-Status: **v0.14, alpha.** The whole loop works for incompressible flow around
+Status: **v0.14.1, alpha.** The whole loop works for incompressible flow around
 bodies, inside pipes and ducts, and with a free water surface (weirs, spillways,
 dam breaks, channels, river reaches, hydraulic structures), including gates that
 move and bodies that float; see [what works](#what-works-today) and the
@@ -40,6 +40,9 @@ Good free tools already exist: [BARAM](https://github.com/nextfoam/baram)
   screen. A light and a dark theme, and a text size of your choice.
 - Number fields take units ("50 mm", "3 l/s", "10 cfs") and arithmetic, and say why a value is refused;
   every change can be undone.
+- **Your work is safe**: a power cut or a full disk never leaves half a project file, earlier versions are
+  kept (File > Earlier versions), a save that fails says so until it works, a project open in one window
+  is only looked at in another, and a project from a newer EasyFOAM is never overwritten.
 - Drop a project folder, STL / STEP files or a survey on the window to open them; keep a set-up as a
   template and start new projects from it.
 - Selecting a shape or a boundary lights it up in the 3D view; view buttons for fit, axis views and

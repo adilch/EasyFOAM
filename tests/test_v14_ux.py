@@ -284,7 +284,7 @@ def test_a_project_saved_as_a_template_starts_new_projects(qapp, window, tmp_pat
 
 
 def test_the_dark_theme_and_the_text_size_change_the_running_window_and_are_remembered(qapp, window, state):
-    from PySide6.QtCore import QSize
+    from PySide6.QtCore import QEvent, QSize
 
     from easyfoam.gui import style
     from easyfoam.gui.icons import icon
@@ -295,6 +295,10 @@ def test_the_dark_theme_and_the_text_size_change_the_running_window_and_are_reme
         return {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())
                 if image.pixelColor(x, y).alpha() == 255}  # fmt: skip
 
+    for left in qapp.topLevelWidgets():  # windows of earlier tests: styling each of them again would take minutes
+        if type(left).__name__ == "MainWindow" and left is not window:
+            left.deleteLater()
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     font = qapp.font()
     try:
         assert style.LIGHT["icon"] in icon_colours()

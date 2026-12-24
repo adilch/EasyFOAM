@@ -204,6 +204,7 @@ class Panel(QWidget):
 
 
 class GeometryPanel(Panel):
+    look_only = ""  # why nothing may be written into the project folder ("": it may)
     selection_changed = Signal(str)  # name of the selected shape
     channel_requested = Signal()  # build or change an open channel
     terrain_requested = Signal()  # bring in the ground from a survey
@@ -863,6 +864,9 @@ class GeometryPanel(Panel):
     def import_files(self, files: list[Path]) -> None:
         """Import geometry files, asking once for the unit they are drawn in (and, for CAD, how to treat faces)."""
         if self.project is None or self.case_dir is None or not files:
+            return
+        if self.look_only:  # they would be copied into the project folder
+            QMessageBox.information(self, "Import geometry", self.look_only)
             return
         units = {"metres": "m", "millimetres": "mm", "centimetres": "cm", "inches": "in"}
         choice, ok = QInputDialog.getItem(self, "Import geometry", "The file is drawn in", list(units), 0, False)

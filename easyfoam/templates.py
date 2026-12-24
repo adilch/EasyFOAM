@@ -78,15 +78,28 @@ def create_from_template(template: Template | Path, case_dir: Path, name: str) -
     folder = template.folder if isinstance(template, Template) else Path(template)
     if not (folder / PROJECT_FILE).is_file():
         raise ValueError(f"{folder} is not an EasyFOAM template")
-    case_dir = Path(case_dir)
-    if case_dir.exists() and any(case_dir.iterdir()):
-        raise ValueError(f"{case_dir} already exists and is not empty")
     project = Project.load(folder)
-    project.name = safe_name(name)
-    project.save(case_dir)
-    surfaces = folder / "constant" / "triSurface"
-    for file in _geometry_files(project):
-        if (surfaces / file).is_file():
-            (case_dir / "constant" / "triSurface").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(surfaces / file, case_dir / "constant" / "triSurface" / file)
-    return project
+    copy_project(project, folder, case_dir, name)
+    return Project.load(case_dir)
+
+
+def copy_project(project: Project, source: Path, case_dir: Path, name: str | None = None) -> list[str]:
+    """Save a set-up as a project of its own in a new folder, with the geometry files it uses from ``source``.
+
+    Returns the geometry files that could not be read.
+    """
+    case_dir = Path(case_dir)
+    if case_dir.exists() and (not case_dir.is_dir() or any(case_dir.iterdir())):
+        raise ValueError(f"{case_dir} already exists and is not empty")
+    copy = Project.from_dict(project.to_dict())
+    copy.name = safe_name(name or case_dir.name)
+    copy.save(case_dir)
+    missing = []
+    for file in _geometry_files(copy):
+        target = case_dir / "constant" / "triSurface" / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copy2(Path(source) / "constant" / "triSurface" / file, target)
+        except OSError:
+            missing.append(file)
+    return missing

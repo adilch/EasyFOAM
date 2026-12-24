@@ -54,6 +54,7 @@ from easyfoam.gui.panels import (
     ResultsPanel,
     RunPanel,
 )
+from easyfoam.gui.safety import Banner, VersionsDialog, usable_versions
 from easyfoam.gui.search import SearchBox
 from easyfoam.gui.sidebar import (
     COMPACT_WIDTH,
@@ -69,7 +70,14 @@ from easyfoam.gui.welcome import EXAMPLES as EXAMPLE_CARDS
 from easyfoam.gui.welcome import SHOWN as EXAMPLES_SHOWN
 from easyfoam.gui.welcome import NewProjectDialog, WelcomePage
 from easyfoam.history import History
-from easyfoam.model import PROJECT_FILE, Project
+from easyfoam.model import (
+    PROJECT_FILE,
+    Project,
+    ProjectFileError,
+    newer_settings,
+    newer_text,
+    read_project_file,
+)
 from easyfoam.pace import Pace, in_words, took
 from easyfoam.pipeline import (
     JobResult,
@@ -82,7 +90,8 @@ from easyfoam.pipeline import (
 from easyfoam.results import add_cavitation_index
 from easyfoam.runtime import Runtime
 from easyfoam.solvers import solver_spec
-from easyfoam.templates import create_from_template, list_templates, save_template, templates_dir
+from easyfoam.storage import CaseLock, InUse, restore
+from easyfoam.templates import copy_project, create_from_template, list_templates, save_template, templates_dir
 from easyfoam.terrain import FORMATS as SURVEY_FORMATS
 
 STEPS = ("Geometry", "Mesh", "Physics", "Boundaries", "Run", "Results")
@@ -110,6 +119,7 @@ _CELLS = re.compile(r"^\s*cells:\s+(\d+)")
 MAX_LOG_BLOCKS = 20000
 #: panel sizes when nothing is remembered: settings | view and plots, and view | plots and log
 DEFAULT_LAYOUT = {"centre": [486, 810], "right": [600, 240]}
+RETRY_SAVE = 10_000  # milliseconds between tries while the project cannot be saved
 ALERT_AFTER = 20.0  # seconds: a task that takes longer is announced when it ends, if no one is looking
 
 
@@ -135,6 +145,10 @@ class MainWindow(QMainWindow):
         self._job_total: float | None = None  # the simulated time the task runs to
         self._tray: QSystemTrayIcon | None = None
         self.history = History()  # the set-up after each change, for undo and redo
+        self._lock: CaseLock | None = None  # marks the project as open, so that no other window writes to it
+        self._look_only = ""  # why the project open is not written to here ("": it is)
+        self._save_problem = ""  # why the last save failed, until one succeeds
+        self._saved = ""  # the set-up as it is on disk
 
         self.resize(1520, 900)
         self.setWindowIcon(icon("easyfoam"))
@@ -152,6 +166,8 @@ class MainWindow(QMainWindow):
 
         self._save_timer = QTimer(self, singleShot=True, interval=800)
         self._save_timer.timeout.connect(self.save_project)
+        self._retry_timer = QTimer(self, interval=RETRY_SAVE)  # after a save that failed, until one succeeds
+        self._retry_timer.timeout.connect(self.save_project)
         self._view_timer = QTimer(self, singleShot=True, interval=350)
         self._view_timer.timeout.connect(self.refresh_view)
         self._pump = QTimer(self, interval=150)
@@ -423,11 +439,17 @@ class MainWindow(QMainWindow):
         self.steps.itemClicked.connect(lambda _item: self.workspace.set_folded(False))
 
         self.workspace_page = QWidget()
-        page_layout = QHBoxLayout(self.workspace_page)
+        page_layout = QHBoxLayout()
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.setSpacing(0)
         page_layout.addWidget(self.steps_column)
         page_layout.addWidget(self.workspace, 1)
+        self.banner = Banner()
+        whole_page = QVBoxLayout(self.workspace_page)
+        whole_page.setContentsMargins(0, 0, 0, 0)
+        whole_page.setSpacing(0)
+        whole_page.addWidget(self.banner)
+        whole_page.addLayout(page_layout, 1)
         self.welcome = WelcomePage()
         self.welcome.new_requested.connect(self._new_project_dialog)
         self.welcome.open_requested.connect(self._open_project_dialog)
@@ -489,6 +511,12 @@ class MainWindow(QMainWindow):
                                       "Keep this set-up (flow type, boundaries, run settings, shapes) to start new "
                                       "projects from")  # fmt: skip
         file_menu.addAction(self.template_action)
+        self.copy_action = action("Save a copy as…", lambda _checked=False: self.save_copy(), "folder", None,
+                                  "Save this set-up as a new project in another folder, and carry on there")  # fmt: skip
+        file_menu.addAction(self.copy_action)
+        self.versions_action = action("Earlier versions…", lambda _checked=False: self.go_back_to_version(), "history",
+                                      None, "Go back to the project as it was some minutes or days ago")  # fmt: skip
+        file_menu.addAction(self.versions_action)
         file_menu.addAction(self.report_action)
         file_menu.addSeparator()
         file_menu.addAction(self.folder_action)
@@ -634,15 +662,18 @@ class MainWindow(QMainWindow):
         runtime = self.project.runtime
         self.project = Project.from_dict(json.loads(snapshot))
         self.project.runtime = runtime
-        self._save_timer.stop()
-        self.project.save(self.case_dir)
+        self._write_project()
+        self._show_again()
+        self.statusBar().showMessage("Undid the last change." if back else "Made the change again.", 4000)
+
+    def _show_again(self) -> None:
+        """Fill every panel from the project, after it was replaced as a whole, on the step on screen."""
         row = self.steps.currentRow()
         self._load_panels()
         self.steps.setCurrentRow(row)
         self._step_selected(row)
         self.refresh_status()
         self._update_undo()
-        self.statusBar().showMessage("Undid the last change." if back else "Made the change again.", 4000)
 
     def _update_undo(self) -> None:
         is_open = self.project is not None
@@ -823,7 +854,8 @@ class MainWindow(QMainWindow):
     def _set_project_open(self, is_open: bool) -> None:
         self.pages.setCurrentWidget(self.workspace_page if is_open else self.welcome)
         for act in (self.save_action, self.mesh_action, self.run_action, self.paraview_action,
-                    self.folder_action, self.close_action, self.template_action, self.report_action):  # fmt: skip
+                    self.folder_action, self.close_action, self.template_action, self.report_action,
+                    self.copy_action, self.versions_action):  # fmt: skip
             act.setEnabled(is_open)
         self.stop_action.setEnabled(False)
         self.continue_action.setEnabled(False)
@@ -837,9 +869,20 @@ class MainWindow(QMainWindow):
         box = {"error": QMessageBox.critical, "warning": QMessageBox.warning}.get(level, QMessageBox.information)
         box(self, title, text)
 
+    def ask(self, title: str, text: str, choices: list[str]) -> int:
+        """Ask the user to choose: the number of the button pressed. The last choice is the one that changes nothing,
+        which closing the dialog takes too. (Tests replace this to stay non-blocking.)"""
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=self)
+        buttons = [box.addButton(label, QMessageBox.ButtonRole.ActionRole) for label in choices]
+        box.setDefaultButton(buttons[0])
+        box.setEscapeButton(buttons[-1])
+        box.exec()
+        return buttons.index(box.clickedButton()) if box.clickedButton() in buttons else len(choices) - 1
+
     def _update_title(self) -> None:
         name = f"{self.project.name} — " if self.project else ""
-        self.setWindowTitle(f"{name}EasyFOAM {__version__}")
+        note = " (to look at only)" if self._look_only else " (NOT SAVED)" if self._save_problem else ""
+        self.setWindowTitle(f"{name}EasyFOAM {__version__}{note if self.project else ''}")
 
     def new_project(self, case_dir: Path, example: str = "empty") -> None:
         case_dir = Path(case_dir)
@@ -908,9 +951,15 @@ class MainWindow(QMainWindow):
         if self.thread is not None:
             self.notify("Close project", "A task is still running. Stop it first.")
             return
-        self.save_project()
+        if not self._leave_project("Close"):
+            return
         self._remember_layout()
+        self._release()
+        self._save_timer.stop()
+        self._retry_timer.stop()
+        self._look_only = self._save_problem = self._saved = ""
         self.project, self.case_dir, self._results = None, None, None
+        self._show_banner()
         self.history.reset(None)
         self._update_undo()
         self._set_project_open(False)
@@ -933,14 +982,58 @@ class MainWindow(QMainWindow):
         if not recent:
             self.recent_menu.addAction("No recent projects").setEnabled(False)
 
-    def open_project(self, case_dir: Path) -> None:
+    def open_project(self, case_dir: Path, leaving: bool = True) -> bool:
+        """Open a project; False if it is not opened (damaged, open elsewhere, or the user chose not to).
+
+        The project open now is saved first, and stays open if the new one cannot be opened. ``leaving`` is False
+        when what it holds has just been saved as the project to open.
+        """
         case_dir = Path(case_dir)
-        self.project = Project.load(case_dir)
+        if self.thread is not None:
+            self.notify("Open project", "A task is still running. Stop it first.")
+            return False
+        if leaving and self.project is not None and not self._leave_project("Open the other project"):
+            return False
+        same = self.case_dir is not None and _same_folder(self.case_dir, case_dir)
+        lock, look_only = self._lock if same else None, ""
+        if lock is None or not lock.held:  # also when it was open elsewhere the last time: it may be free by now
+            lock = CaseLock(case_dir)
+            try:
+                lock.take()
+            except InUse as exc:
+                where = f" ({exc.where})" if exc.where else ""
+                if self.ask("Open project", f"“{case_dir.name}” is already open in another EasyFOAM window{where}.\n\n"
+                            "Two windows would overwrite each other's changes, so here you can only look at it.",
+                            ["Open to look only", "Cancel"]) != 0:  # fmt: skip
+                    return False
+                look_only = (f"This project is open in another EasyFOAM window{where}, so it is not changed from here. "
+                             "To work on it, close it there and open it again.")  # fmt: skip
+        project = self._read_project(case_dir, may_restore=not look_only)
+        if project is None:
+            if lock is not self._lock:
+                lock.release()
+            return False
+        newer = newer_settings(read_project_file(case_dir))
+        if newer and not look_only:
+            text = newer_text(read_project_file(case_dir), newer)
+            look_only = f"This project is not changed from here: {text}. A copy would leave those settings out."
+        if self._lock is not lock:
+            self._release()
+        self._lock, self._look_only = lock, look_only
+        self._save_problem = ""
+        self._retry_timer.stop()
+        self.project = project
         self.case_dir = case_dir
-        self.history.reset(self._snapshot())
+        self._saved = self._snapshot()
+        self.geometry_panel.look_only = look_only
+        self._show_banner()
+        self.history.reset(self._saved)
         self._update_undo()
         if self.project.runtime:
-            self.runtime = Runtime.from_json(self.project.runtime)
+            try:
+                self.runtime = Runtime.from_json(self.project.runtime)
+            except (KeyError, TypeError):
+                pass  # the OpenFOAM found on this computer will do
         self._results = None
         self._mesh_cells = self._logged_mesh_cells()
         state.add_recent(case_dir)
@@ -960,6 +1053,67 @@ class MainWindow(QMainWindow):
         self._step_selected(0)
         self.refresh_status()
         self.statusBar().showMessage(f"Opened {case_dir}", 5000)
+        return True
+
+    def _read_project(self, case_dir: Path, may_restore: bool = True) -> Project | None:
+        """The project in a folder; if its file is damaged, the user can go back to an earlier version of it."""
+        while True:
+            try:
+                project = Project.load(case_dir)
+                solver_spec(project.physics.solver)  # a flow type this version does not know cannot be shown
+                return project
+            except OSError as exc:
+                self.notify("Open project", f"{case_dir} cannot be read.\n\n{exc}", "error")
+                return None
+            except ValueError as exc:
+                reason = str(exc)
+                damaged = isinstance(exc, ProjectFileError)
+            found = usable_versions(case_dir) if damaged and may_restore else []
+            if not found:
+                advice = ("\n\nNo earlier version of it was kept. The mesh and the results in the folder are untouched."
+                          if damaged and may_restore else "")  # fmt: skip
+                self.notify("Open project", f"The project “{case_dir.name}” cannot be opened: {reason}.{advice}", "error")
+                return None
+            version = self.choose_version(
+                found, f"The project “{case_dir.name}” cannot be opened: {reason}.\n\nChoose an earlier version to go "
+                "back to. The damaged file is kept beside it, and the mesh and results are untouched."
+            )  # fmt: skip
+            if version is None:
+                return None
+            try:
+                restore(case_dir, version)
+            except OSError as exc:
+                self.notify("Open project", f"The earlier version could not be put back.\n\n{exc}", "error")
+                return None
+
+    def choose_version(self, found, reason: str = ""):
+        """Let the user pick one of the earlier versions (tests replace this to stay non-blocking)."""
+        dialog = VersionsDialog(found, reason, self)
+        return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
+
+    def go_back_to_version(self) -> None:
+        """File > Earlier versions: make an earlier version the project again (Undo brings back the present one)."""
+        if self.project is None or self.case_dir is None:
+            return
+        self.save_project()
+        found = usable_versions(self.case_dir)
+        if not found:
+            self.notify("Earlier versions", "No earlier versions yet: EasyFOAM starts to keep them with the next change.")
+            return
+        version = self.choose_version(found)
+        if version is None:
+            return
+        try:
+            earlier = Project.from_dict(version.data() or {})
+            solver_spec(earlier.physics.solver)
+        except ValueError as exc:
+            self.notify("Earlier versions", f"That version cannot be read: {exc}.", "error")
+            return
+        earlier.runtime = self.project.runtime  # which OpenFOAM it runs with is not part of the set-up
+        self.project = earlier
+        self.save_project()
+        self._show_again()
+        self.statusBar().showMessage("Went back to the earlier version. Undo brings back the one you had.", 8000)
 
     def _load_panels(self) -> None:
         self.geometry_panel.load(self.project, self.case_dir)
@@ -976,12 +1130,100 @@ class MainWindow(QMainWindow):
         real = self.mesh_patches()
         self.boundary_panel.load(self.project, real or predicted_patches(self.project), from_mesh=bool(real))
 
-    def save_project(self) -> None:
-        if self.project is not None and self.case_dir is not None:
-            self._save_timer.stop()
+    def save_project(self) -> bool:
+        """Save the project; False if it could not be, which the banner then says until it can."""
+        if self.project is None or self.case_dir is None:
+            return True
+        saved = self._write_project()
+        if self.history.record(self._snapshot()):
+            self._update_undo()
+        return saved
+
+    def _write_project(self) -> bool:
+        self._save_timer.stop()
+        if self._look_only:
+            return not self._unsaved()
+        try:
             self.project.save(self.case_dir)
-            if self.history.record(self._snapshot()):
-                self._update_undo()
+        except (OSError, ValueError) as exc:
+            reason = getattr(exc, "strerror", None) or str(exc)
+            if reason != self._save_problem:
+                self._save_problem = reason
+                self._show_banner()
+            self._retry_timer.start()
+            return False
+        self._saved = self._snapshot()
+        self._retry_timer.stop()
+        if self._save_problem:
+            self._save_problem = ""
+            self._show_banner()
+            self.statusBar().showMessage("The project is saved again.", 8000)
+        return True
+
+    def _unsaved(self) -> bool:
+        """Whether the project open differs from what is on disk."""
+        return self.project is not None and self._snapshot() != self._saved
+
+    def _show_banner(self) -> None:
+        """Say over the steps, for as long as it is so, that changes are not being saved, and what to do about it."""
+        copy = {"Save a copy as…": self.save_copy}
+        if self._look_only:
+            self.banner.tell("warning", self._look_only, copy)
+        elif self._save_problem:
+            self.banner.tell("error", f"Not saved: {self._save_problem[0].lower()}{self._save_problem[1:]}. Your changes are "
+                             "only in this window for now; EasyFOAM keeps trying.",
+                             {"Try now": self.save_project, **copy})  # fmt: skip
+        else:
+            self.banner.clear()
+        self._update_title()
+
+    def _leave_project(self, doing: str) -> bool:
+        """Save before the project makes way for another or the window closes. If that cannot be done, the user says
+        what happens to the changes; False means: stay."""
+        if self.project is None or self.save_project() or not self._unsaved():
+            return True
+        why = "this project is only open to look at" if self._look_only else f"the project cannot be saved: {self._save_problem}"
+        choice = self.ask("Changes are not saved", f"Your changes to “{self.project.name}” are not saved, because {why}.",
+                          ["Save a copy as…", f"{doing} without them", "Cancel"])  # fmt: skip
+        if choice == 0:
+            return self.save_copy(open_after=False)
+        return choice == 1
+
+    def _release(self) -> None:
+        """Let other windows open the project."""
+        if self._lock is not None:
+            self._lock.release()
+        self._lock = None
+
+    def save_copy(self, folder: Path | None = None, open_after: bool = True) -> bool:
+        """Save the set-up as a new project in another folder and carry on there. Meshes and results stay behind."""
+        if self.project is None or self.case_dir is None:
+            return False
+        if self.thread is not None:
+            self.notify("Save a copy", "A task is still running. Stop it first.")
+            return False
+        if folder is None:
+            start = state.projects_folder() / f"{self.case_dir.name}-copy"
+            name, _ = QFileDialog.getSaveFileName(self, "Save a copy: name of the new project folder", str(start),
+                                                  "Project folder (*)")  # fmt: skip
+            if not name:
+                return False
+            folder = Path(name)
+        try:
+            missing = copy_project(self.project, self.case_dir, folder)
+        except (OSError, ValueError) as exc:
+            self.notify("Save a copy", f"The copy could not be saved.\n\n{exc}", "error")
+            return False
+        if missing:
+            self.notify("Save a copy", "The copy is saved, but these geometry files could not be read: "
+                        + ", ".join(missing) + ". Import them again there.", "warning")  # fmt: skip
+        if not open_after:
+            return True
+        opened = self.open_project(folder, leaving=False)
+        if opened:
+            self.statusBar().showMessage(f"Now working on the copy in {folder}. The mesh and results stay with the original.",
+                                         10000)  # fmt: skip
+        return opened
 
     def _project_changed(self, shape: bool = False, physics: bool = False) -> None:
         self._save_timer.start()
@@ -1148,9 +1390,7 @@ class MainWindow(QMainWindow):
                 self.notify("Open project", "A task is still running. Stop it first.")
                 return
             folder = projects[0] if projects[0].is_dir() else projects[0].parent
-            if self.project is not None:
-                self.save_project()
-                self._remember_layout()
+            self._remember_layout()
             self.open_project(folder)
             return
         if not geometry_files and not surveys:
@@ -1295,6 +1535,12 @@ class MainWindow(QMainWindow):
             return False
         if self.thread is not None:
             QMessageBox.information(self, "Busy", "Another task is still running. Stop it first.")
+            return False
+        if self._look_only:
+            self.notify("To look at only", self._look_only + "\n\nSave a copy to mesh and run it there.")
+            return False
+        if not self.save_project():
+            self.notify("Not saved", f"The project cannot be saved, so nothing is started: {self._save_problem}.", "error")
             return False
         if self.runtime is None:
             QMessageBox.warning(
@@ -2111,6 +2357,9 @@ class MainWindow(QMainWindow):
         """Read a survey file and model the flow over that ground."""
         if self.project is None or self.case_dir is None:
             return
+        if self._look_only:  # the ground becomes a file in the project folder
+            self.notify("To look at only", self._look_only)
+            return
         from easyfoam.gui.terrain_dialog import TerrainDialog
 
         dialog = TerrainDialog(path, parent=self)
@@ -2300,16 +2549,29 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        if not self._leave_project("Quit"):
+            event.ignore()
+            return
+        if self.thread is not None:
             self.thread.stop()
             self.thread.wait(5000)
+        self._save_timer.stop()
+        self._retry_timer.stop()
         style.changed.disconnect(self._theme_changed)
-        self.save_project()
         self._remember_layout()
+        self._release()
         if self._detect_thread is not None:
             self._detect_thread.wait(3000)
         if self.viewer is not None:
             self.viewer.close_view()
         super().closeEvent(event)
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:
+        return a.absolute() == b.absolute()
 
 
 def _png(image) -> bytes:

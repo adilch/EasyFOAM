@@ -219,7 +219,7 @@ Open items:
 - Structures placed on a built channel, following its bed slope and curved centreline.
 - A rating curve read straight from a structure's design (head against discharge).
 
-## v0.14 - easier to use (this version)
+## v0.14 - easier to use (done)
 
 - **Reports**: one click (toolbar, File menu, Results step, `easyfoam report`) writes a web page or a
   PDF for a design note: the set-up, the mesh, the run, monitors, the 3D view and every plot, and the
@@ -239,6 +239,21 @@ Open items:
 - Re-take the tutorial pictures with the new toolbar, sections and view bar.
 - More checks in reports: rating curves against weir formulas, energy dissipation of basins, culvert
   control (inlet or outlet).
+
+## v0.14.1 - no way to lose work (this version)
+
+- The project file is written beside the old one and swapped in, so a power cut or a full disk leaves
+  it whole; earlier versions are kept in `.easyfoam/versions` (the last five, and one about every ten
+  minutes before those) and File > Earlier versions goes back to one. A damaged file offers them.
+- A save that fails stays on screen until one works, with a retry every ten seconds and Save a copy as.
+- A project is open for changes in one window (or command) at a time; elsewhere it can be looked at.
+- A project with settings of a newer EasyFOAM opens to look at only: saving it would lose them.
+- Opening another project saves the one open first, and waits for a running task.
+
+Open items:
+
+- A crash report with a log file; runs that carry on when the window closes; checks of disk space and
+  memory before a run; tests on GitHub at every push.
 
 ## Next for hydraulics
 

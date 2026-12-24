@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from easyfoam.model import PROJECT_FILE
+from easyfoam.storage import write_text_safely
 
 MAX_RECENT = 8
 
@@ -18,16 +19,15 @@ def state_file() -> Path:
 
 def _read() -> dict:
     try:
-        return json.loads(state_file().read_text(encoding="utf-8"))
+        data = json.loads(state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _write(data: dict) -> None:
     try:
-        path = state_file()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        write_text_safely(state_file(), json.dumps(data, indent=2))
     except OSError:
         pass  # remembering is a convenience; never fail because of it
 

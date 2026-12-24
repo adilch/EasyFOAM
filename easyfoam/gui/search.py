@@ -113,6 +113,10 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
     "smaller": ("text size",),
     "help": ("tutorial", "getting started"),
     "template": ("template",),
+    "backup": ("earlier versions",),
+    "restore": ("earlier versions",),
+    "recover": ("earlier versions",),
+    "duplicate": ("save a copy",),
 }
 
 STEP_HINTS = {  # what each step is for, so that a search for the task finds the step

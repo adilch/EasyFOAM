@@ -59,7 +59,7 @@ current version, through WSL or natively), keeps **plain case folders** that
 remain usable by hand, and has no cell or core limits. That is the space
 EasyFOAM aims at. If that distinction does not matter to you, use BARAM.
 
-## Where EasyFOAM stands (v0.14)
+## Where EasyFOAM stands (v0.14.1)
 
 Legend: done = works and is tested end to end; partial; planned = see roadmap.
 
@@ -134,6 +134,7 @@ Legend: done = works and is tested end to end; partial; planned = see roadmap.
 | Search for every setting and command (Ctrl+K), with words the window does not use itself | done |
 | Forms in sections that fold and remember it; folded sections say what they hold | done |
 | Resizable and folding panels, plots and log in a window of their own, light and dark themes, text size | done |
+| Safe saves (whole or not at all), earlier versions to go back to, a lock against two windows, newer projects left alone | done |
 | Undo and redo; numbers typed with units and arithmetic; time a run still needs, alert when it ends | done |
 | Drag and drop of projects, geometry and surveys; project templates; tutorial for each step | done |
 | One-click report (HTML or PDF): inputs, mesh, run, monitors, pictures, plots, checks against theory | done |

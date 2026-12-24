@@ -68,6 +68,8 @@ class Driver:
         """Create a new project from an example, as the New project dialog does."""
         self.close_dialog()
         name = name or self.tutorial.slug
+        if self.w.case_dir is not None and self.w.case_dir == self.work / name:
+            self.w.close_project()  # a project that is open keeps its folder
         shutil.rmtree(self.work / name, ignore_errors=True)
         self.w.create_project(name, self.work, example)
         self.settle(0.6)
