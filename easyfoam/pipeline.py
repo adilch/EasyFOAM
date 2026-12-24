@@ -12,8 +12,9 @@ import re
 import subprocess
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from easyfoam import casegen
@@ -23,6 +24,7 @@ from easyfoam.model import Project
 from easyfoam.runtime import MARK, Runtime, Step, detect_runtimes, stream_process, write_script
 
 LineSink = Callable[[str], None]
+TAIL_LINES = 300
 
 
 class StepTracker:
@@ -42,6 +44,7 @@ class StepTracker:
         self.current: str | None = None
         self.failed_step: str | None = None
         self.done = False
+        self.tail: deque[str] = deque(maxlen=TAIL_LINES)  # the last lines, for a task that fails before it has a log
 
     def feed(self, line: str) -> None:
         if line.startswith(MARK):
@@ -58,6 +61,7 @@ class StepTracker:
             elif kind == "done":
                 self.done = True
             return
+        self.tail.append(line.replace("\0", ""))  # the messages of WSL itself come with zeros in between
         if self.parse_step is not None and self.current == self.parse_step:
             self.parser.feed(line)
         if self.on_line:
@@ -71,6 +75,7 @@ class JobResult:
     failed_step: str | None
     stopped: bool
     parser: LogParser
+    tail: list[str] = field(default_factory=list)  # the last lines of the output
 
 
 class Job:
@@ -111,7 +116,7 @@ class Job:
         )
         stopped = self._stop.is_set()
         ok = code == 0 and self.tracker.done and not stopped
-        return JobResult(ok, code, self.tracker.failed_step, stopped, self.tracker.parser)
+        return JobResult(ok, code, self.tracker.failed_step, stopped, self.tracker.parser, list(self.tracker.tail))
 
 
 def runtime_for(project: Project) -> Runtime:

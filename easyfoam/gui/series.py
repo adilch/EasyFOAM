@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from easyfoam.gui import style
 from easyfoam.gui.icons import icon
 from easyfoam.gui.style import set_primary
+from easyfoam.gui.widgets import plain_numbers
 
 PRESETS = {
     "flood": "Flood hydrograph (rise and fall)",
@@ -114,7 +115,7 @@ class SeriesDialog(QDialog):
             self.plot = pg.PlotWidget()
             self.plot.setBackground("w")
             self.plot.showGrid(x=True, y=True, alpha=0.25)
-            self.plot.getAxis("left").enableAutoSIPrefix(False)
+            plain_numbers(self.plot)
             self.plot.setLabel("left", unit)
             self.plot.setLabel("bottom", "Time [s]")
             self.curve = self.plot.plot([], [], pen=pg.mkPen("#2563eb", width=2), symbol="o", symbolSize=6)

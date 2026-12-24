@@ -10,6 +10,7 @@ from easyfoam.model import PROJECT_FILE
 from easyfoam.storage import write_text_safely
 
 MAX_RECENT = 8
+MAX_RANGES = 30  # projects whose colour ranges are remembered
 
 
 def state_file() -> Path:
@@ -81,6 +82,40 @@ def save_section(key: str, folded: bool) -> None:
     sections = data.get("sections") if isinstance(data.get("sections"), dict) else {}
     sections[key] = folded
     data["sections"] = sections
+    _write(data)
+
+
+def load_colour_map() -> str:
+    """The colour map the results were last shown in ("" if never chosen)."""
+    name = _read().get("colour_map")
+    return name if isinstance(name, str) else ""
+
+
+def save_colour_map(name: str) -> None:
+    data = _read()
+    data["colour_map"] = name
+    _write(data)
+
+
+def load_ranges(folder: os.PathLike | str) -> dict[str, tuple[float, float]]:
+    """The colour ranges fixed for the results of a project, by field."""
+    ranges = _read().get("ranges")
+    mine = ranges.get(os.path.normcase(str(Path(folder).resolve()))) if isinstance(ranges, dict) else None
+    if not isinstance(mine, dict):
+        return {}
+    pairs = {k: v for k, v in mine.items() if isinstance(v, list) and len(v) == 2}
+    return {k: (float(v[0]), float(v[1])) for k, v in pairs.items() if all(isinstance(x, (int, float)) for x in v)}
+
+
+def save_ranges(folder: os.PathLike | str, ranges: dict[str, tuple[float, float]]) -> None:
+    """Keep the colour ranges of a project; those of the projects used longest ago are forgotten."""
+    data = _read()
+    kept = data.get("ranges") if isinstance(data.get("ranges"), dict) else {}
+    key = os.path.normcase(str(Path(folder).resolve()))
+    kept.pop(key, None)
+    if ranges:
+        kept[key] = {field: list(pair) for field, pair in ranges.items()}
+    data["ranges"] = dict(list(kept.items())[-MAX_RANGES:])
     _write(data)
 
 

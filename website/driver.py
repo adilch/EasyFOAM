@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -254,6 +255,8 @@ class Driver:
             if time.time() > deadline:
                 raise TimeoutError("the task did not finish in time")
         self.settle(0.5)
+        if self.w.failure is not None:  # the window explains it in a dialog of its own
+            self.problems.append(self.w.failure.title)
         if self.problems:
             raise RuntimeError("; ".join(self.problems))
 
@@ -288,6 +291,18 @@ class Driver:
     def _said(self, level: str, title: str, text: str):
         if level in ("warning", "critical", "error"):
             self.problems.append(f"{title}: {text}")
+
+    def _hide_computer(self) -> None:
+        """OpenFOAM prints the name of the computer at the top of its log; it does not belong in a picture."""
+        from PySide6.QtGui import QTextCursor
+
+        block = self.w.log.document().begin()
+        while block.isValid():
+            if re.match(r"Host\s*:", block.text()):
+                cursor = QTextCursor(block)
+                cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+                cursor.insertText("Host   : this-computer")
+            block = block.next()
 
     def _pump(self) -> None:
         self.app.processEvents()
@@ -419,6 +434,7 @@ class Driver:
             if hidden:
                 raise ValueError(f"step {number}: not all marked controls fit in one picture: {hidden}")
         self.settle(0.5)
+        self._hide_computer()
         self.w.statusBar().clearMessage() if self.dialog is None else None
         self.settle(0.1)
 

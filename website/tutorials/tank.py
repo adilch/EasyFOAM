@@ -99,7 +99,7 @@ tracers are solved along with it.
         Step(
             title="The age of the water",
             text="""
-When the run is done, show **age** in the **Results** step on a flat slice, seen from above. The
+When the run is done, show the **age of the water** in the **Results** step on a flat slice, seen from above. The
 water ages as it winds from one compartment to the next: young (blue) at the inlet, over two hours
 old (red) at the outlet, with slightly older water in the corners behind the baffles. The mean age
 of the water leaving is V/Q, 7680 s, as it must be for a steady flow.
@@ -108,7 +108,7 @@ of the water leaving is V/Q, 7680 s, as it must be for a steady flow.
             before=lambda d: (d.run(), show_age(d)),
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `age`, in seconds."),
+                Mark("w.results_panel.field", "**Quantity**: *Age of the water [s]*."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to z*, a plan of the tank."),
             ],
         ),

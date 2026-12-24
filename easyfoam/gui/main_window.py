@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
+    QProgressDialog,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -39,9 +42,12 @@ from easyfoam.casegen.setup import parse_yplus, reference_speed
 from easyfoam.checks import project_issues, step_states
 from easyfoam.examples import EXAMPLES
 from easyfoam.external import open_in_paraview
+from easyfoam.failures import Explanation, Failure, doubts, explain, tail_of
 from easyfoam.foam.boundaryfile import Patch, read_boundary
 from easyfoam.geometry import CAD_SUFFIXES, safe_name
 from easyfoam.gui import state, style
+from easyfoam.gui.crash import Watch
+from easyfoam.gui.failure import FailureDialog
 from easyfoam.gui.help import DOCS, opener, tutorial_for
 from easyfoam.gui.icons import icon
 from easyfoam.gui.jobs import DetectThread, JobThread
@@ -69,6 +75,7 @@ from easyfoam.gui.sidebar import (
 from easyfoam.gui.welcome import EXAMPLES as EXAMPLE_CARDS
 from easyfoam.gui.welcome import SHOWN as EXAMPLES_SHOWN
 from easyfoam.gui.welcome import NewProjectDialog, WelcomePage
+from easyfoam.gui.widgets import plain_numbers
 from easyfoam.history import History
 from easyfoam.model import (
     PROJECT_FILE,
@@ -87,6 +94,8 @@ from easyfoam.pipeline import (
     prepare_run,
     request_stop,
 )
+from easyfoam.problems import hide, log
+from easyfoam.quantities import quantity, residual_name
 from easyfoam.results import add_cavitation_index
 from easyfoam.runtime import Runtime
 from easyfoam.solvers import solver_spec
@@ -112,6 +121,7 @@ EXAMPLE_LABELS = {
 }
 MESH_MOTION_RESIDUALS = ("pcorr", "cellDisplacement")
 BED_FIELDS = ("bedShearStress", "sedimentMobility")
+MOST_TIMES = 60  # saved times looked at to fit the colours to a whole run
 NO_HYDRAULICS_TEXT = "Choose Long section, Pressure or Loads under Hydraulic results in the Results step."
 NO_MOTION_TEXT ="Give a shape a motion in the Geometry step to follow it here."
 RESIDUAL_COLOURS = ["#4c78a8", "#f58518", "#54a24b", "#e45756", "#b279a2", "#72b7b2", "#9d755d", "#eeca3b"]
@@ -149,6 +159,9 @@ class MainWindow(QMainWindow):
         self._look_only = ""  # why the project open is not written to here ("": it is)
         self._save_problem = ""  # why the last save failed, until one succeeds
         self._saved = ""  # the set-up as it is on disk
+        self.failure: Explanation | None = None  # why the last task failed, until the next one starts
+        self.failure_dialog: FailureDialog | None = None
+        self.watch: Watch | None = None  # what catches unexpected errors, once the program is started (see app.py)
 
         self.resize(1520, 900)
         self.setWindowIcon(icon("easyfoam"))
@@ -227,7 +240,7 @@ class MainWindow(QMainWindow):
         self.physics_panel.changed.connect(lambda: self._project_changed(physics=True))
         self.boundary_panel.changed.connect(self._project_changed)
         self.run_panel.changed.connect(self._project_changed)
-        self.mesh_panel.generate_requested.connect(self.generate_mesh)
+        self.mesh_panel.generate_requested.connect(lambda: self.generate_mesh())
         self.run_panel.run_requested.connect(self.run_solver)
         self.run_panel.stop_requested.connect(self.stop_job)
         self.run_panel.continue_requested.connect(self.continue_run)
@@ -243,6 +256,11 @@ class MainWindow(QMainWindow):
         self.results_panel.hydraulics_requested.connect(self.hydraulics)
         self.results_panel.export_requested.connect(lambda: self.export_table())
         self.results_panel.report_requested.connect(lambda: self.write_report())
+        colours = self.results_panel.colours
+        colours.choose_map(state.load_colour_map())
+        colours.map_chosen.connect(state.save_colour_map)
+        colours.ranges_changed.connect(self._keep_ranges)
+        colours.whole_run_requested.connect(self.fit_whole_run)
 
     def _build_centre(self, enable_3d: bool) -> None:
         # the workflow, full height, in its own column; it narrows to its icons
@@ -327,6 +345,7 @@ class MainWindow(QMainWindow):
             colours = style.colours()
             pg.setConfigOptions(antialias=True, background=colours["plot_bg"], foreground=colours["plot_fg"])
             self.plot = pg.PlotWidget()
+            plain_numbers(self.plot)
             self.plot.setLogMode(y=True)
             self.plot.showGrid(x=True, y=True, alpha=0.25)
             self.plot.setLabel("left", "Initial residual")
@@ -334,7 +353,7 @@ class MainWindow(QMainWindow):
             self.plot.addLegend(offset=(-10, 10))
             self.bottom.addTab(self.plot, "Residuals")
             self.force_plot = pg.PlotWidget()
-            self.force_plot.getAxis("left").enableAutoSIPrefix(False)  # plain numbers in the stated unit
+            plain_numbers(self.force_plot)
             self.force_plot.showGrid(x=True, y=True, alpha=0.25)
             self.force_plot.setLabel("left", "Coefficient")
             self.force_plot.setLabel("bottom", "Iteration / time")
@@ -346,14 +365,14 @@ class MainWindow(QMainWindow):
             holder_layout.addWidget(self.force_plot, 1)
             self.bottom.addTab(holder, "Forces")
             self.probe_plot = pg.PlotWidget()
-            self.probe_plot.getAxis("left").enableAutoSIPrefix(False)  # plain numbers in the stated unit
+            plain_numbers(self.probe_plot)
             self.probe_plot.showGrid(x=True, y=True, alpha=0.25)
-            self.probe_plot.setLabel("left", "Pressure p/ρ at the probes [m²/s²]")
+            self.probe_plot.setLabel("left", "Pressure at the probes [Pa]")
             self.probe_plot.setLabel("bottom", "Iteration / time")
             self.probe_plot.addLegend(offset=(-10, 10))
             self.bottom.addTab(self.probe_plot, "Probes")
             self.flow_plot = pg.PlotWidget()
-            self.flow_plot.getAxis("left").enableAutoSIPrefix(False)  # plain numbers in the stated unit
+            plain_numbers(self.flow_plot)
             self.flow_plot.showGrid(x=True, y=True, alpha=0.25)
             self.flow_plot.setLabel("left", "Discharge [m³/s], positive = leaving")
             self.flow_plot.setLabel("bottom", "Iteration / time")
@@ -370,7 +389,7 @@ class MainWindow(QMainWindow):
                 (self.motion_plot, "Moved [m]"),
                 (self.rotation_plot, "Turned [°]"),
             ):
-                plot.getAxis("left").enableAutoSIPrefix(False)  # plain numbers in the stated unit
+                plain_numbers(plot)
                 plot.showGrid(x=True, y=True, alpha=0.25)
                 plot.setLabel("left", label)
                 plot.setLabel("bottom", "Time [s]")
@@ -390,7 +409,7 @@ class MainWindow(QMainWindow):
             self.upper_plot = self.hydraulics_view.addPlot(row=0, col=0)
             self.lower_plot = self.hydraulics_view.addPlot(row=1, col=0)
             for plot in (self.upper_plot, self.lower_plot):
-                plot.getAxis("left").enableAutoSIPrefix(False)
+                plain_numbers(plot)
                 plot.showGrid(x=True, y=True, alpha=0.25)
             self.hydraulics_label = QLabel(NO_HYDRAULICS_TEXT)
             self.hydraulics_label.setWordWrap(True)
@@ -478,7 +497,7 @@ class MainWindow(QMainWindow):
                                   QKeySequence.StandardKey.Open, "Open an existing project folder")  # fmt: skip
         self.save_action = action("Save", self.save_project, "save", QKeySequence.StandardKey.Save,
                                   "Save the project (it is also saved automatically)")  # fmt: skip
-        self.mesh_action = action("Mesh", self.generate_mesh, "mesh", "F5", "Generate the mesh (F5)")
+        self.mesh_action = action("Mesh", lambda _checked=False: self.generate_mesh(), "mesh", "F5", "Generate the mesh (F5)")
         self.run_action = action("Run", lambda: self.run_solver(), "play", "F6",
                                  "Run the simulation from the start (F6)")  # fmt: skip
         self.continue_action = action("Continue", self.continue_run, "step-forward", "F7",
@@ -539,7 +558,10 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.search_action)
 
         sim_menu = self.menuBar().addMenu("&Simulation")
-        for act in (self.mesh_action, self.run_action, self.continue_action, self.stop_action):
+        self.explain_action = action("Why did it fail?", lambda _checked=False: self.show_failure(), "circle-help", None,
+                                     "What went wrong in the last task, and what to change")  # fmt: skip
+        self.explain_action.setEnabled(False)
+        for act in (self.mesh_action, self.run_action, self.continue_action, self.stop_action, self.explain_action):
             sim_menu.addAction(act)
         sim_menu.addSeparator()
         sim_menu.addAction(self.paraview_action)
@@ -617,6 +639,11 @@ class MainWindow(QMainWindow):
         help_menu.addAction(self.step_help_action)
         help_menu.addAction(action("All tutorials", lambda _checked=False: self.open_tutorials(), "book-open", None,
                                    "Open the tutorials website: step-by-step tutorials with pictures"))  # fmt: skip
+        help_menu.addSeparator()
+        self.report_problem_action = action("Report a problem…", lambda _checked=False: self.report_problem(),
+                                            "triangle-alert", None,
+                                            "A report to send: which version you have and what EasyFOAM did last")  # fmt: skip
+        help_menu.addAction(self.report_problem_action)
         help_menu.addAction(action("About EasyFOAM", self._about, "info"))
 
         bar = self.addToolBar("Main")
@@ -959,6 +986,7 @@ class MainWindow(QMainWindow):
         self._retry_timer.stop()
         self._look_only = self._save_problem = self._saved = ""
         self.project, self.case_dir, self._results = None, None, None
+        self._set_failure(None)
         self._show_banner()
         self.history.reset(None)
         self._update_undo()
@@ -1024,6 +1052,10 @@ class MainWindow(QMainWindow):
         self._retry_timer.stop()
         self.project = project
         self.case_dir = case_dir
+        if self.viewer is not None:
+            self.viewer.start_over()
+        self._set_failure(None)
+        hide(case_dir.resolve(), "<project>")  # its folder does not belong in a report
         self._saved = self._snapshot()
         self.geometry_panel.look_only = look_only
         self._show_banner()
@@ -1046,12 +1078,14 @@ class MainWindow(QMainWindow):
         self._load_panels()
         self._load_residual_history()
         self._update_forces()
+        self.results_panel.colours.set_ranges(state.load_ranges(case_dir))
         self.reload_results(show=False)
         if solver_spec(self.project.physics.solver).multiphase and self.results_panel.field.count():
             self.results_panel.select_field("U", "water")  # free-surface cases open on the water surface
         self.steps.setCurrentRow(0)
         self._step_selected(0)
         self.refresh_status()
+        log.info("Opened a project. %s", self.about_project())
         self.statusBar().showMessage(f"Opened {case_dir}", 5000)
         return True
 
@@ -1148,6 +1182,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             reason = getattr(exc, "strerror", None) or str(exc)
             if reason != self._save_problem:
+                log.warning("The project cannot be saved: %s", exc)
                 self._save_problem = reason
                 self._show_banner()
             self._retry_timer.start()
@@ -1555,9 +1590,11 @@ class MainWindow(QMainWindow):
                total: float | None = None) -> None:  # fmt: skip
         self.save_project()
         self._stop_requested = False
+        self._set_failure(None)
         self._pace.reset()
         self._job_started, self._job_total = time.monotonic(), total
         self.log.appendPlainText(f"\n=== {name} — {self.runtime.label} ===")
+        log.info("Started: %s (%s)", name, ", ".join(step.name for step in steps))
         self.thread = JobThread(case_dir or self.case_dir, self.runtime, name, steps, parse_step, parent=self)
         self.thread.step_started.connect(lambda step: self.statusBar().showMessage(f"{name}: {step}…"))
         self.thread.finished_with.connect(self._job_finished)
@@ -1579,10 +1616,10 @@ class MainWindow(QMainWindow):
             self.show_progress(None, None)
             self.refresh_status()
 
-    def generate_mesh(self) -> None:
+    def generate_mesh(self, *, ask: bool = True) -> None:
         if not self._can_start():
             return
-        if self.mesh_patches() and QMessageBox.question(
+        if ask and self.mesh_patches() and QMessageBox.question(
             self, "Generate mesh", "This replaces the current mesh and deletes its results. Continue?"
         ) != QMessageBox.StandardButton.Yes:
             return
@@ -1642,8 +1679,8 @@ class MainWindow(QMainWindow):
             self._shear_wanted = False
             self.results_panel.select_field("bedShearStress", "surface")
             return
-        on_walls = function in ("yPlus", "wallShearStress")
-        self.results_panel.select_field(function, "surface" if on_walls else None)
+        # the shear stress is shown in pascals, which EasyFOAM works out from what OpenFOAM computed
+        self.results_panel.select_field("bedShearStress" if function == "wallShearStress" else function)
         if function == "yPlus":
             log = self.case_dir / "log.yPlus"
             report = parse_yplus(log.read_text(errors="replace")) if log.is_file() else {}
@@ -1720,6 +1757,7 @@ class MainWindow(QMainWindow):
         spent = took(seconds)
 
         if isinstance(result, Exception):
+            log.error("%s could not start", name, exc_info=result)
             self._set_running(False, f"{name} could not start: {result}")
             QMessageBox.critical(self, name, str(result))
             return
@@ -1732,19 +1770,21 @@ class MainWindow(QMainWindow):
             cells = f" ({self._mesh_cells:,} cells)" if self._mesh_cells else ""
             message = f"Mesh ready{cells} in {spent}."
         elif name == "compute":
-            message = f"Computed {self._pending_field} in {spent}."
+            message = f"Computed: {quantity(self._pending_field, self.project).name.lower()}, in {spent}."
         elif name == "tracer test":
             message = f"Tracer test finished in {spent}."
         elif self._stop_requested:
             message = "Stopped; the current state was saved. Use Continue to carry on."
         else:
             message = f"Run finished in {spent}."
+        log.log(logging.INFO if result.ok or result.stopped else logging.WARNING, "%s", message)
         self._set_running(False, message)
         self._announce(message, result.ok, seconds)
         if not result.ok and not result.stopped:
-            reason = result.parser.error or "see the Log tab for the tool's message"
             self.bottom.setCurrentWidget(self.log)
-            QMessageBox.warning(self, f"{name} failed", f"Step '{result.failed_step}' failed.\n\n{reason}")
+            self._set_failure(self._explain(name, result, thread.job.case_dir if thread else self.case_dir))
+        elif result.ok and name == "run" and not self._stop_requested:
+            self._set_failure(doubts(self.project, [largest for _mean, largest in result.parser.courant]))
 
         self._load_boundaries()
         self.reload_results(show=False)
@@ -1758,6 +1798,72 @@ class MainWindow(QMainWindow):
                 self.results_panel.select_field("U", "water")  # the water surface, coloured by speed
             self.steps.setCurrentRow(STEPS.index("Results"))
         self.refresh_view()
+        self.show_failure()
+
+    # ------------------------------------------------------- when a task fails
+
+    def _explain(self, name: str, result: JobResult, case_dir: Path) -> Explanation:
+        """Why a task failed, from what the failed step printed and what the project asks for."""
+        output = tail_of(case_dir / f"log.{result.failed_step}") if result.failed_step else ""
+        parser = result.parser
+        found = explain(Failure(
+            self.project, name, result.failed_step, result.exit_code, output or "\n".join(result.tail), case_dir,
+            parser.time, [largest for _mean, largest in parser.courant[-50:]], [p.name for p in self.mesh_patches()],
+        ))  # fmt: skip
+        if name == "tracer test":  # it has settings of its own, derived from the project's when it starts
+            found = replace(found, fixes=[], again="")
+        log.warning("%s: %s | %s", name, found.key, found.said.replace("\n", " / ")[:400])
+        return found
+
+    def _set_failure(self, found: Explanation | None) -> None:
+        self.failure = found
+        self.explain_action.setEnabled(found is not None)
+        if found is not None:
+            self.run_panel.status.setText(f"{found.title}. Simulation ▸ Why did it fail? says what to change.")
+
+    def show_failure(self) -> None:
+        """Say why the last task failed (or cannot be trusted), and offer the changes that help."""
+        if self.failure is None:
+            return
+        if self.failure_dialog is not None:
+            self.failure_dialog.deleteLater()
+        self.failure_dialog = FailureDialog(self.failure, self)
+        self.failure_dialog.chosen.connect(self.apply_fixes)
+        self.failure_dialog.go.connect(self._look_into)
+        self.failure_dialog.open()
+
+    def apply_fixes(self, fixes: list, again: str = "") -> None:
+        """Change the settings as the explanation proposes, as one step of the history, and start the task again."""
+        if self.project is None or self.thread is not None:
+            return
+        if self._look_only:
+            self.notify("To look at only", self._look_only)
+            return
+        self.save_project()  # what was changed before is a step of its own
+        for fix in fixes:
+            fix.apply(self.project)
+            log.info("Changed: %s", fix.text)
+        if fixes:
+            self._set_failure(None)
+            self.save_project()
+            self._show_again()
+            self.statusBar().showMessage("Changed. Ctrl+Z takes it back.", 8000)
+        if again == "mesh":
+            self.generate_mesh(ask=False)
+        elif again == "run":
+            self.run_solver()
+
+    def _look_into(self, where: str) -> None:
+        if where in STEPS:
+            self.steps.setCurrentRow(STEPS.index(where))
+        elif where == "log":
+            self._show_tab("Log")
+        elif where == "openfoam":
+            self.detect_runtimes()
+        elif where == "report":
+            self.report_problem()
+        elif where == "folder":
+            self.show_case_folder()
 
     def _announce(self, text: str, ok: bool, seconds: float) -> None:
         """Tell someone who has turned to something else that a long task has ended."""
@@ -1861,7 +1967,9 @@ class MainWindow(QMainWindow):
                 label, name = "Water depth at the gauges [m]", "gauge"
             else:
                 times, series = read_probes(self.case_dir).get("p", ([], []))
-                label, name = "Pressure p/ρ at the probes [m²/s²]", "probe"
+                density = quantity("p", self.project).factor  # OpenFOAM records p / rho
+                series = [[density * value for value in values] for values in series]
+                label, name = "Pressure at the probes [Pa]", "probe"
             self.probe_plot.setLabel("left", label)
             for index, values in enumerate(series):
                 if index not in self._probe_curves:
@@ -1962,7 +2070,7 @@ class MainWindow(QMainWindow):
                 continue
             if name not in self._curves:
                 colour = RESIDUAL_COLOURS[len(self._curves) % len(RESIDUAL_COLOURS)]
-                self._curves[name] = self.plot.plot(name=name, pen=pg.mkPen(colour, width=2))
+                self._curves[name] = self.plot.plot(name=residual_name(name), pen=pg.mkPen(colour, width=2))
             xs, ys = zip(*points)
             self._curves[name].setData(list(xs), list(ys))
 
@@ -1998,6 +2106,7 @@ class MainWindow(QMainWindow):
                 if "wallShearStress" in fields:
                     fields = [*fields, *BED_FIELDS]  # computed here from the shear stress on the walls
         except Exception as exc:  # a broken or half-written case must not take the window down
+            log.warning("Could not read the results", exc_info=exc)
             self.statusBar().showMessage(f"Could not read results: {exc}", 8000)
         self.results_panel.set_available(times, fields)
         from easyfoam.tracertest import subcase
@@ -2048,12 +2157,63 @@ class MainWindow(QMainWindow):
                             "Below about 0.2 surfaces get damaged; above about 1.8 there is no risk. "
                             "The colour scale stops at 20."
                         )
-                self.viewer.show_results(data, types, sel["field"], sel["mode"], sel["normal"],
-                                         sel["position"], sel["edges"], sel["time"])  # fmt: skip
+                colours = self.results_panel.colours
+                self.viewer.show_results(data, types, self.results_panel.quantity(), sel["mode"], sel["normal"],
+                                         sel["position"], sel["edges"], self._when(), colours.colour_map(),
+                                         colours.range())  # fmt: skip
+                colours.show_fitted(self.viewer.shown_range)
             else:
                 self.viewer.show_mesh(results.read(0.0 if 0.0 in results.times else None), types)
         except Exception as exc:
+            log.error("The 3D view could not be drawn", exc_info=exc)
             self.statusBar().showMessage(f"3D view: {exc}", 8000)
+
+    def _when(self) -> str:
+        """The saved time on screen, as text."""
+        shown = self.results_panel.time.currentText()
+        return f"at {shown}" if shown else ""
+
+    def _keep_ranges(self) -> None:
+        if self.case_dir is not None:
+            state.save_ranges(self.case_dir, self.results_panel.colours.ranges())
+
+    def fit_whole_run(self) -> None:
+        """Fix the colours to a range that covers what this view shows at every saved time."""
+        results = self._case_results() if self.project is not None else None
+        sel, shown = self.results_panel.selection(), self.results_panel.quantity()
+        if results is None or self.viewer is None or shown is None or sel["mode"] == "mesh":
+            self.notify("Colours", "Choose a quantity and show it in a slice, on the surfaces or on the water first.")
+            return
+        if shown.limits:
+            self.results_panel.colours.fix(*shown.limits)
+            return
+        times = results.times
+        if len(times) > MOST_TIMES:  # evenly spread, the last one included
+            times = [times[round(i * (len(times) - 1) / (MOST_TIMES - 1))] for i in range(MOST_TIMES)]
+        types = {p.name: p.type for p in self.mesh_patches()}
+        waiting = QProgressDialog("Looking at the saved times…", "Cancel", 0, len(times), self)
+        waiting.setWindowTitle("Colours")
+        waiting.setWindowModality(Qt.WindowModality.WindowModal)
+        ends: list[float] = []
+        try:
+            for done, time in enumerate(times):
+                waiting.setValue(done)
+                if waiting.wasCanceled():
+                    return
+                data = results.read(time)
+                if shown.field in BED_FIELDS:
+                    self._add_bed_shear(data, say=False)
+                ends += self.viewer.range_of(data, types, shown, sel["mode"], sel["normal"], sel["position"]) or ()
+        except (RuntimeError, ValueError, KeyError, OSError) as exc:
+            log.warning("Could not look at every saved time", exc_info=exc)
+            self.statusBar().showMessage(f"Could not read all the results: {exc}", 8000)
+            return
+        finally:
+            waiting.close()
+        if ends:
+            self.results_panel.colours.fix(min(ends), max(ends))
+            low, high = shown.number(min(ends)), shown.number(max(ends))
+            self.statusBar().showMessage(f"{shown.name}: {low} to {high} over {len(times)} saved times.", 8000)
 
     # ------------------------------------------------------------- hydraulics
 
@@ -2185,11 +2345,10 @@ class MainWindow(QMainWindow):
         return figures
 
     def _view_title(self) -> str:
-        if self.current_step() == "Results" and self.results_panel.field.currentText():
-            time = self.results_panel.time.currentData()
-            when = f" at {time:g} s" if isinstance(time, float) else ""
+        shown = self.results_panel.quantity()
+        if self.current_step() == "Results" and shown is not None:
             mode = re.sub(r"\s*\(.*?\)", "", self.results_panel.mode.currentText()).lower()
-            return f"{self.results_panel.field.currentText()} ({mode}){when}"
+            return f"{shown.label}, {mode} {self._when()}".strip()
         return f"The model as set up ({self.current_step().lower()} step)"
 
     def _plots_ready(self, upper: str, lower: str | None, bottom: str):
@@ -2478,7 +2637,7 @@ class MainWindow(QMainWindow):
         self._shear_wanted = True
         self.compute_quantity("wallShearStress")
 
-    def _add_bed_shear(self, data) -> None:
+    def _add_bed_shear(self, data, say: bool = True) -> None:
         from easyfoam import hydraulics as hy
 
         d50 = self.results_panel.d50.value() / 1000.0
@@ -2488,7 +2647,7 @@ class MainWindow(QMainWindow):
         for surface in data.patches.values():
             found = hy.add_bed_shear(surface, self.project, critical)
             largest = max(largest, found or 0.0)
-        if critical:
+        if critical and say:
             self.results_panel.info.setText(
                 f"Largest shear stress in the water: {largest:.3g} Pa. A bed of {d50 * 1000:g} mm grains starts to "
                 f"move above {critical:.3g} Pa (Shields): sediment mobility above 1 means the bed would move there."
@@ -2533,6 +2692,24 @@ class MainWindow(QMainWindow):
             "Each step shows a tick when it is complete and a warning when something needs attention. "
             "Hover over any input to see what it means. To see it all working, try File > New from example.",
         )
+
+    def report_problem(self) -> None:
+        """Something is wrong, or could be better: a report to send, with nothing private in it."""
+        if self.watch is None:  # the window was not started by the program itself
+            self.watch = Watch(state.state_file().parent)
+            self.watch.window = self
+        self.watch.show_report()
+
+    def about_project(self) -> str:
+        """What kind of project is open, for a report: enough to try the same, and no names."""
+        if self.project is None:
+            return "No project open."
+        p = self.project
+        parts = [p.physics.solver, p.physics.turbulence, f"{len(p.shapes)} shape{'' if len(p.shapes) == 1 else 's'}"]
+        if self._mesh_cells:
+            parts.append(f"{self._mesh_cells:,} cells")
+        parts += [f"{p.run.processors} cores", f"the {self.current_step()} step on screen"]
+        return f"Project: {', '.join(parts)}. OpenFOAM: {self.runtime.label if self.runtime else 'none found'}."
 
     def _about(self) -> None:
         QMessageBox.about(

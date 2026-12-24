@@ -276,7 +276,7 @@ the block on the bed.
             before=show_surface,
             cover=True,
             marks=[
-                Mark("w.results_panel.mode", "**Show**: *Water surface*, coloured by `U`, the speed."),
+                Mark("w.results_panel.mode", "**Show**: *Water surface*, coloured by the *Velocity*."),
                 Mark("w.results_panel.time", "Step through **Saved time** to watch the reservoir fill and the flow settle."),
             ],
         ),

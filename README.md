@@ -6,9 +6,9 @@ An open-source desktop front-end for [OpenFOAM](https://www.openfoam.com).
 Geometry, meshing, case set-up, running and results in one window, driving
 **your own, unmodified OpenFOAM** and leaving a normal case folder on disk.
 
-![EasyFOAM workspace](docs/images/Forces.png)
+![EasyFOAM showing a hydraulic jump below a sluice gate, with its long section](docs/images/Workspace.png)
 
-Status: **v0.14.1, alpha.** The whole loop works for incompressible flow around
+Status: **v0.15.0, alpha.** The whole loop works for incompressible flow around
 bodies, inside pipes and ducts, and with a free water surface (weirs, spillways,
 dam breaks, channels, river reaches, hydraulic structures), including gates that
 move and bodies that float; see [what works](#what-works-today) and the
@@ -43,6 +43,15 @@ Good free tools already exist: [BARAM](https://github.com/nextfoam/baram)
 - **Your work is safe**: a power cut or a full disk never leaves half a project file, earlier versions are
   kept (File > Earlier versions), a save that fails says so until it works, a project open in one window
   is only looked at in another, and a project from a newer EasyFOAM is never overwritten.
+- **A run that fails is explained**: what happened, in plain words, what helps, and a button that makes the
+  change and runs again (undo takes it back). A run that finished with time steps far too long to trust is
+  pointed out as well.
+- **Results have names and units** ("Velocity [m/s]", "Pressure [Pa]", "Water fraction") in place of `U`,
+  `p` and `alpha.water`; OpenFOAM's own name is in the tooltip.
+- **The colours of the results are yours to set**: type or fix the range, fit it to the whole run so that two
+  times can be compared, and choose a colour map that reads the same for everyone.
+- If EasyFOAM itself meets an error it says so, saves the project and offers a report to paste into a GitHub
+  issue, with names of people, computers and folders taken out. Nothing is sent by itself.
 - Drop a project folder, STL / STEP files or a survey on the window to open them; keep a set-up as a
   template and start new projects from it.
 - Selecting a shape or a boundary lights it up in the 3D view; view buttons for fit, axis views and
@@ -57,6 +66,8 @@ Good free tools already exist: [BARAM](https://github.com/nextfoam/baram)
 ![Start page](docs/images/Welcome.png)
 
 ![Ctrl+K finds settings by the words engineers use: "tailwater" leads to the outlet at a water level](docs/images/Search.png)
+
+![A run that blew up, explained: what happened, what helps, and a button that changes it and runs again](docs/images/Failure.png)
 
 ![The first page of a report: the run checked against theory](docs/images/Report.png)
 
@@ -74,8 +85,8 @@ Good free tools already exist: [BARAM](https://github.com/nextfoam/baram)
 | Moving shapes | A solid shape can move to a new position over a set time (a gate that opens), swing back and forth, or float: a floating body is moved by the water and its own weight (6DoF), with its mass and inertia worked out from its shape and density; live plot of position and tilt |
 | Physics | Incompressible flow, steady (simpleFoam) and transient (pimpleFoam); laminar, k-epsilon (standard, realizable, RNG), k-omega (standard, SST), Spalart-Allmaras, k-kl-omega transition; wall functions or resolved boundary layer; non-Newtonian fluids; tracers; velocity limiter; potential-flow start; small fluid list |
 | Boundaries | Velocity inlet, inlet by flow rate (follows the water level in free-surface flow), inflow hydrographs, pressure outlet, free outflow, outlet at a tailwater level (fixed or changing in time), wall roughness as Manning's n or a sand-grain height, wave maker, wave-absorbing outlet, open atmosphere, wall, moving wall, slip, symmetry / empty; sensible defaults from patch names and types |
-| Run | Serial or parallel (automatic decomposition and reconstruction); live residual plot; convergence target; drag and lift coefficients with a live plot and forces in newtons; probes; frontal-area estimate; graceful stop and continue; the final state is always saved; log |
-| Results | Built-in 3D view (mesh, slices, surface colouring, the water surface coloured by speed) with values under the cursor; y+, wall shear stress, vorticity and Q computed on demand; one click to ParaView |
+| Run | Serial or parallel (automatic decomposition and reconstruction); live residual plot; convergence target; drag and lift coefficients with a live plot and forces in newtons; probes; frontal-area estimate; graceful stop and continue; the final state is always saved; log; failed runs explained, with the change that repairs them |
+| Results | Built-in 3D view (mesh, slices, surface colouring, the water surface coloured by speed) with values under the cursor, quantities by name and unit, and a colour scale that can be fixed, fitted to the whole run and drawn in colour-blind-safe maps; y+, wall shear stress, vorticity and Q computed on demand; one click to ParaView |
 | Reports | A web page or PDF of the project: inputs, geometry and structure design values, mesh and checkMesh, boundaries, the run (time reached, Courant number, residuals), monitors, the 3D view and every plot, and checks against theory with a verdict for each (continuity, jumps against Bélanger, control sections against critical depth, the WES crest coefficient, USBR basin depth and length, uniform flow by Manning) |
 
 Everything else a commercial front-end offers (heat transfer, free surface,
@@ -183,19 +194,19 @@ easyfoam report mycase -o mycase.pdf                       # a report, checked a
 
 The pipe example (Re = 50) is part of the test suite: the centre-line speed must
 come out at twice the mean speed (Hagen-Poiseuille). On the example's coarse
-24,000-cell mesh it gives 1.93 against 2.0, and a pressure gradient of 3.15
-against the exact 3.2 m²/s² per metre.
+24,000-cell mesh it gives 1.93 m/s against 2.0, and a pressure drop of 3150 Pa
+per metre against the exact 3200 Pa.
 
 ![Pipe flow](docs/images/Pipe.png)
 
 ### Flow over a weir
 
 The weir example sends 0.05 m³/s over a 0.5 m wide, 0.25 m thick, 0.51 m high weir. After 20 s the flow is
-steady: the discharge monitor shows 0.0488 m³/s leaving and the gauge in the reservoir reads a depth of
-0.669 m, which is 0.159 m above the crest (a second estimate from the water volume gives 0.169 m; one
-cell is 0.03 m high). The ideal broad-crested weir formula gives 0.151 m; a real square-edged weir has
-losses, which puts the simulated head a little above it, as expected. The example mesh is coarse
-(20,000 cells, about five cells over the head), so treat this as a plausibility check, not a calibration.
+steady: the discharge monitor shows 0.0499 m³/s leaving and the gauge in the reservoir reads a depth of
+0.671 m, which is 0.161 m above the crest (one cell is 0.03 m high). The ideal broad-crested weir formula
+gives 0.151 m; a real square-edged weir has losses, which puts the simulated head a little above it, as
+expected. The example mesh is coarse (20,000 cells, about five cells over the head), so treat this as a
+plausibility check, not a calibration.
 
 The wave-flume example asks for 0.04 m waves with a 1.5 s period and measures 0.038 m and 0.037 m at its
 two gauges, with the mean level unchanged and no water piling up at the absorbing end.

@@ -181,7 +181,7 @@ def test_where_no_lock_can_be_made_the_project_still_opens(case, monkeypatch):
     def refuse(*_args):
         raise OSError(95, "not supported")
 
-    monkeypatch.setattr(storage, "_lock", refuse)
+    monkeypatch.setattr(storage, "lock_file", refuse)
     lock = storage.CaseLock(case)
     assert lock.take() is False and not lock.held
 

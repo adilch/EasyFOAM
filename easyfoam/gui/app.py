@@ -39,6 +39,42 @@ def save_snapshot(window, path: Path) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = _arguments(argv)
+    try:
+        from easyfoam.gui import crash, state
+    except ImportError as exc:  # no Qt, so no window to say it in
+        from easyfoam.problems import NEW_ISSUE
+
+        text = f"EasyFOAM cannot start: {exc}.\n\nInstall the parts it needs with:  pip install easyfoam[gui]"
+        _say_without_qt(f"{text}\n\nIf that does not help, report it at {NEW_ISSUE}")
+        return 1
+    watch = crash.Watch(state.state_file().parent)
+    crashed = watch.install()
+    try:
+        return _run(args, watch, crashed)
+    except Exception as exc:  # before the window was there: nothing to carry on with
+        from PySide6.QtWidgets import QApplication
+
+        problem = crash.Problem.from_error(exc)
+        crash.log.error("Could not start: %s\n%s", problem.title, problem.trace)
+        _app = QApplication.instance() or QApplication(sys.argv[:1])
+        crash.ProblemDialog("EasyFOAM could not start", "This should not happen, whatever your computer is like. "
+                            "The report below says where it went wrong.", problem, closing="Close").exec()  # fmt: skip
+        return 1
+    finally:
+        watch.remove()
+
+
+def _say_without_qt(text: str) -> None:
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+    if sys.platform == "win32" and sys.stderr is None:  # started from an icon: a console would not be seen
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(None, text, "EasyFOAM", 0x10)
+
+
+def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="easyfoam-gui", description="EasyFOAM desktop application")
     parser.add_argument("case", nargs="?", help="project folder to open")
     parser.add_argument("--step", help="workflow step to show (Geometry, Mesh, …)")
@@ -48,8 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--time", type=float, help="saved time to show (the nearest one is taken)")
     parser.add_argument("--snapshot", help="save a picture of the window to this file and quit")
     parser.add_argument("--delay", type=int, default=2500, help="milliseconds to wait before --snapshot")
-    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    return parser.parse_args(sys.argv[1:] if argv is None else argv)
 
+
+def _run(args: argparse.Namespace, watch, crashed) -> int:
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
@@ -63,7 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     style.choose(*state.load_appearance())  # the theme and text size of last time
     style.apply_style(app)
     window = MainWindow()
+    window.watch, watch.window = watch, window
     window.show()
+    if crashed is not None and not args.snapshot:
+        watch.show_crash(crashed)
     if args.case:
         case = Path(args.case)
         if (case / PROJECT_FILE).is_file():

@@ -150,7 +150,7 @@ faster on the outside of the bends.
             screen="Results",
             before=water_surface,
             cover=True,  # the river itself; the bare ground made an empty picture
-            marks=[Mark("w.results_panel.mode", "**Show**: *Water surface*."), Mark("w.results_panel.field", "**Quantity**: `U`.")],
+            marks=[Mark("w.results_panel.mode", "**Show**: *Water surface*."), Mark("w.results_panel.field", "**Quantity**: *Velocity [m/s]*.")],
         ),
         Step(
             title="Long section of the reach",

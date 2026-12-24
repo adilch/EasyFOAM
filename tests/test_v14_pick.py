@@ -110,3 +110,43 @@ def test_the_window_keeps_what_was_picked_and_says_where(qapp, tmp_path, monkeyp
         assert w.project.section_line == [] and "cleared" in w.statusBar().currentMessage()
     finally:
         w.close()
+
+
+def _in_sight(v, bounds) -> bool:
+    """Whether the whole box is on screen, and not as a speck."""
+    lo, hi = bounds
+    corners = np.array([_display(v, (x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    width, height = v.plotter.ren_win.GetSize()
+    inside = (corners >= 0).all() and (corners[:, 0] <= width).all() and (corners[:, 1] <= height).all()
+    return bool(inside and np.ptp(corners, axis=0).max() > 0.3 * height)
+
+
+@pytest.mark.gui
+def test_the_view_follows_a_model_that_moves_out_of_sight_but_not_every_small_change(viewer, tmp_path):
+    v, project = viewer
+    base = project.mesh.base
+    v.set_view("iso")
+    v.plotter.camera.zoom(1.3)  # the user looks at a detail
+    seen = v.plotter.camera.position
+    base.max[2] *= 1.1  # a small change of the domain leaves the view alone
+    v.show_geometry(project, tmp_path / "case")
+    assert v.plotter.camera.position == pytest.approx(seen)
+
+    base.min, base.max = [5.0, -30.0, 96.0], [155.0, 30.0, 101.5]  # a surveyed valley takes the place of the flume
+    v.show_geometry(project, tmp_path / "case")
+    assert _in_sight(v, (base.min, base.max))
+
+    project.shapes = []  # and undo, or a small model, comes back into sight
+    base.min, base.max = [0.0, 0.0, 0.0], [0.2, 0.1, 0.05]
+    v.show_geometry(project, tmp_path / "case")
+    assert _in_sight(v, (base.min, base.max))
+
+
+@pytest.mark.gui
+def test_another_project_is_fitted_to_the_view(viewer, tmp_path):
+    v, project = viewer
+    v.set_view("+z")
+    v.plotter.camera.zoom(6)
+    v.start_over()
+    v.show_geometry(project, tmp_path / "case")
+    assert _in_sight(v, (project.mesh.base.min, project.mesh.base.max))

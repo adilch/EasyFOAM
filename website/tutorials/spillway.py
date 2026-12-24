@@ -303,7 +303,7 @@ Now the check. An ogee crest working near its design head passes about q = 2.18 
 of width. Here q = 0.04 / 0.5 = 0.08 m²/s, so H = (0.08 / 2.18)^(2/3) = **0.110 m**, and the gauge
 should read about 0.61 m.
 
-It reads **0.609 m**: a head of 0.109 m, within a millimetre of the formula. Do not expect such
+It reads **0.61 m**: a head of 0.110 m, within a millimetre of the formula. Do not expect such
 luck every time on a mesh this coarse; the point is that the simulation and a century of spillway
 experiments agree on the size of the answer.
 """,

@@ -35,8 +35,9 @@
 <li><a href="#step-12">Is it steady yet?</a></li>
 <li><a href="#step-13">The water level in the reservoir</a></li>
 <li><a href="#step-14">The water surface</a></li>
-<li><a href="#step-15">Check it against the weir formula</a></li>
-<li><a href="#step-16">Try it yourself</a></li>
+<li><a href="#step-15">The same colours at every time</a></li>
+<li><a href="#step-16">Check it against the weir formula</a></li>
+<li><a href="#step-17">Try it yourself</a></li>
   </ol>
 </aside>
 <main class="tutorial">
@@ -130,17 +131,24 @@
 <section class="step" id="step-14">
 <h2><span class="step-number">14</span>The water surface</h2>
 <p>The <strong>Results</strong> step opens on the water surface, coloured by the speed of the water: slow in the reservoir, fast where it plunges over the crest and along the bed.</p>
-<ol class="marks"><li><strong>Show</strong>: <em>Water surface</em>.</li><li><strong>Quantity</strong>: <code>U</code> colours the surface by speed.</li><li>Step through <strong>Saved time</strong> to watch the flow establish itself.</li></ol>
+<ol class="marks"><li><strong>Show</strong>: <em>Water surface</em>.</li><li><strong>Quantity</strong>: <em>Velocity [m/s]</em> colours the surface by speed.</li><li>Step through <strong>Saved time</strong> to watch the flow establish itself.</li></ol>
 <figure><a href="img/weir/14.webp" class="zoom"><img src="img/weir/14.webp" alt="Flow over a weir, step 14: The water surface" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-15">
-<h2><span class="step-number">15</span>Check it against the weir formula</h2>
+<h2><span class="step-number">15</span>The same colours at every time</h2>
+<p>The colours fit what is on screen, so the same red can mean one speed now and another at the next saved time. To compare times, open <strong>Colours</strong> and press <strong>Fit to the whole run</strong>: EasyFOAM looks at every saved time and fixes the range so that it covers them all.</p>
+<p>You can type the two ends of the range as well, for example to compare two projects. Choose <em>Fits what is shown</em> under <strong>Range</strong> to let go of it again.</p>
+<ol class="marks"><li>Press <strong>Fit to the whole run</strong>.</li><li>The <strong>range</strong> of the colours is now fixed.</li><li><strong>Colour map</strong>: <em>Viridis</em> and <em>Cividis</em> read the same for people who see colours differently.</li></ol>
+<figure><a href="img/weir/15.webp" class="zoom"><img src="img/weir/15.webp" alt="Flow over a weir, step 15: The same colours at every time" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-16">
+<h2><span class="step-number">16</span>Check it against the weir formula</h2>
 <p>For a broad-crested weir without losses, the discharge per metre of width is q = 1.705 × H^1.5, with H the head above the crest. Here q = 0.05 / 0.5 = 0.1 m²/s, which gives H = (0.1 / 1.705)^(2/3) = <strong>0.151 m</strong>.</p>
 <p>The simulation gives about 0.16 m. A real, square-edged weir has losses that the ideal formula leaves out, so a head a little above 0.151 m is what one expects. Keep in mind that the cells are 62.5 mm high, so there are only about three of them across the head: treat this as a check that the result is sensible, not as a calibration. For figures you can rely on, refine the mesh until the head no longer changes.</p>
 </section>
-<section class="step" id="step-16">
-<h2><span class="step-number">16</span>Try it yourself</h2>
-<ul><li>Double the flow rate. By the formula the head should rise by a factor of 2^(2/3) = 1.59.</li><li>Use <code>192</code>, <code>16</code>, <code>48</code> cells (it will take much longer) and see how the head changes.</li><li>In the Results step, choose the quantity <code>cavitationIndex</code> to see where the pressure on the structure is lowest.</li><li>Set <strong>Refine at the water surface</strong> to <code>1</code> in the Physics step: the mesh then follows the surface.</li></ul>
+<section class="step" id="step-17">
+<h2><span class="step-number">17</span>Try it yourself</h2>
+<ul><li>Double the flow rate. By the formula the head should rise by a factor of 2^(2/3) = 1.59.</li><li>Use <code>192</code>, <code>16</code>, <code>48</code> cells (it will take much longer) and see how the head changes.</li><li>In the Results step, choose <em>Cavitation index</em> as the quantity to see where the pressure on the structure is lowest.</li><li>Set <strong>Refine at the water surface</strong> to <code>1</code> in the Physics step: the mesh then follows the surface.</li></ul>
 </section>
   <nav class="pager"><a class="prev" href="dambreak.html"><span>Previous</span>Dam break</a><a class="next" href="draw-shapes.html"><span>Next</span>Draw your own weir</a></nav>
 </main>

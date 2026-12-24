@@ -20,6 +20,7 @@ import numpy as np
 
 from easyfoam import __version__
 from easyfoam.model import KIND_LABELS, Project, manning_from_ks, roughness_height
+from easyfoam.quantities import quantity, residual_name
 from easyfoam.solvers import SOLVERS, TURBULENCE, VISCOSITY_MODELS, solver_spec
 
 OK, LOOK, FAIL, INFO = "ok", "look", "fail", "info"  # passes; worth a look; fails; for information only
@@ -323,7 +324,8 @@ def run_section(project: Project, parser) -> Section:
     section.tables.append(Table(["", ""], rows))
     if parser.residuals:
         section.tables.append(Table(["Quantity", "Last initial residual"],
-                                    [[name, f"{values[-1][1]:.2e}"] for name, values in sorted(parser.residuals.items())],
+                                    [[residual_name(name), f"{values[-1][1]:.2e}"]
+                                     for name, values in sorted(parser.residuals.items())],
                                     "Residuals at the end"))  # fmt: skip
     return section
 
@@ -366,8 +368,8 @@ def results_section(project: Project, case_dir: Path | None, long=None, rating=N
             for i, values in enumerate(series):
                 where = vec(project.probes[i]) if i < len(project.probes) else ""
                 u = speed[i][-1] if i < len(speed) and speed[i] else None
-                rows.append([str(i + 1), where, num(values[-1]), num(u)])
-            section.tables.append(Table(["Probe", "At [m]", "p/ρ at the end [m²/s²]", "Speed [m/s]"], rows, "Probes"))
+                rows.append([str(i + 1), where, num(values[-1] * quantity("p", project).factor), num(u)])
+            section.tables.append(Table(["Probe", "At [m]", "Pressure at the end [Pa]", "Speed [m/s]"], rows, "Probes"))
     if project.forces.enabled:
         coefficients = read_coefficients(case_dir)
         rows = [[name, num(values[-1])] for name, values in coefficients.items() if name in ("Cd", "Cl", "Cm", "CmPitch")

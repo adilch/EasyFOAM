@@ -201,8 +201,26 @@ reservoir, fast where it plunges over the crest and along the bed.
             cover=True,
             marks=[
                 Mark("w.results_panel.mode", "**Show**: *Water surface*."),
-                Mark("w.results_panel.field", "**Quantity**: `U` colours the surface by speed."),
+                Mark("w.results_panel.field", "**Quantity**: *Velocity [m/s]* colours the surface by speed."),
                 Mark("w.results_panel.time", "Step through **Saved time** to watch the flow establish itself."),
+            ],
+        ),
+        Step(
+            title="The same colours at every time",
+            text="""
+The colours fit what is on screen, so the same red can mean one speed now and another at the next saved
+time. To compare times, open **Colours** and press **Fit to the whole run**: EasyFOAM looks at every
+saved time and fixes the range so that it covers them all.
+
+You can type the two ends of the range as well, for example to compare two projects. Choose *Fits what
+is shown* under **Range** to let go of it again.
+""",
+            screen="Results",
+            before=lambda d: d.w.fit_whole_run(),
+            marks=[
+                Mark("w.results_panel.colours.whole_run", "Press **Fit to the whole run**."),
+                Mark("w.results_panel.colours.high", "The **range** of the colours is now fixed."),
+                Mark("w.results_panel.colours.map", "**Colour map**: *Viridis* and *Cividis* read the same for people who see colours differently."),
             ],
         ),
         Step(
@@ -224,7 +242,7 @@ head no longer changes.
             text="""
 - Double the flow rate. By the formula the head should rise by a factor of 2^(2/3) = 1.59.
 - Use `192`, `16`, `48` cells (it will take much longer) and see how the head changes.
-- In the Results step, choose the quantity `cavitationIndex` to see where the pressure on the structure is lowest.
+- In the Results step, choose *Cavitation index* as the quantity to see where the pressure on the structure is lowest.
 - Set **Refine at the water surface** to `1` in the Physics step: the mesh then follows the surface.
 """,
         ),

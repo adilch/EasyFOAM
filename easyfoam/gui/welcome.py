@@ -38,7 +38,7 @@ EXAMPLES = {
     "waves": ("waves", "Waves in a flume", "Wave maker and absorbing outlet"),
     "gate": ("flow-gate", "Lifting sluice gate", "A gate opens and the water runs out"),
     "floating": ("flow-float", "Floating box", "A body bobs until it floats at rest"),
-    "jump": ("flow-jump", "Hydraulic jump", "Below a sluice gate, checked against Bélanger"),
+    "jump": ("flow-jump", "Hydraulic jump", "Below a gate, checked against theory"),
     "tank": ("flow-tank", "Contact tank", "Baffles, water age and a T10 tracer test"),
     "ogee": ("structure-ogee", "Ogee spillway crest", "Shaped for its design head, which it passes"),
     "basin": ("structure-basin", "Stilling basin", "USBR Type III holds a Froude 6 jump"),

@@ -168,7 +168,7 @@ colour scale reads about **1.93 m/s**: within 4 % on this coarse mesh.
             before=show_speed,
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `U`."),
+                Mark("w.results_panel.field", "**Quantity**: *Velocity [m/s]*."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to y*."),
                 Mark("viewbutton('+Y')", "Click **+Y** to look at the slice from the side."),
             ],
@@ -177,15 +177,14 @@ colour scale reads about **1.93 m/s**: within 4 % on this coarse mesh.
             title="The pressure drop",
             text="""
 Switch the quantity to the pressure. It falls evenly along the developed part of the pipe. Theory
-gives 32 × viscosity × speed / diameter² = 32 × 0.004 × 1 / 0.04 = **3.2** per metre; the
-simulation gives about 3.15.
+gives 32 × density × viscosity × speed / diameter² = 32 × 1000 × 0.004 × 1 / 0.04 = **3200 Pa** per
+metre; the simulation gives about 3150 Pa.
 
-EasyFOAM shows the pressure divided by the density (in m²/s²). Multiply by the density, here
-1000 kg/m³, to get pascals: 3200 Pa per metre.
+The pressure is measured from the outlet, where you set it to 0, and leaves out the weight of the fluid.
 """,
             screen="Results",
             before=show_pressure,
-            marks=[Mark("w.results_panel.field", "**Quantity**: `p`.")],
+            marks=[Mark("w.results_panel.field", "**Quantity**: *Pressure [Pa]*.")],
         ),
         Step(
             title="Try it yourself",

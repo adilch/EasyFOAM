@@ -7,6 +7,8 @@ them when it paints, so that a change of theme reaches it; icons drawn in the de
 
 from __future__ import annotations
 
+from pathlib import Path
+
 LIGHT = {
     "accent": "#2563eb", "accent_dark": "#1d4ed8", "title": "#1d4ed8",
     "text": "#1f2933", "muted": "#64748b", "border": "#dde2e8", "background": "#f3f5f8", "panel": "#ffffff",
@@ -18,7 +20,7 @@ LIGHT = {
     "log": "#fbfcfd", "issues_bg": "#fff7ed", "issues_border": "#fed7aa", "issues_text": "#7c2d12",
     "ready_bg": "#f0fdf4", "ready_border": "#bbf7d0", "ready_text": "#14532d", "step_hover": "#e9edf2",
     "placeholder": "#9aa5b1", "handle": "#9aa5b1", "handle_hover": "#e3ecf9", "icon": "#3d4a5c",
-    "icon_disabled": "#b3bcc8", "view_bottom": "#f4f6f8", "view_top": "#cfd9e3", "view_text": "#27313b",
+    "icon_disabled": "#b3bcc8", "box_border": "#8592a3", "view_bottom": "#f4f6f8", "view_top": "#cfd9e3", "view_text": "#27313b",
     "view_line": "#44505c", "plot_bg": "#ffffff", "plot_fg": "#27313b",
 }  # fmt: skip
 
@@ -33,7 +35,7 @@ DARK = {
     "log": "#191c22", "issues_bg": "#33260f", "issues_border": "#6b4a14", "issues_text": "#fcd9a3",
     "ready_bg": "#122a1c", "ready_border": "#1e5a37", "ready_text": "#b9f3cf", "step_hover": "#232833",
     "placeholder": "#6b7482", "handle": "#5a6372", "handle_hover": "#243049", "icon": "#c9d1dc",
-    "icon_disabled": "#555e6c", "view_bottom": "#1a1e25", "view_top": "#2d3542", "view_text": "#dfe5ec",
+    "icon_disabled": "#555e6c", "box_border": "#6d7888", "view_bottom": "#1a1e25", "view_top": "#2d3542", "view_text": "#dfe5ec",
     "view_line": "#a7b1bf", "plot_bg": "#191c22", "plot_fg": "#c9d1dc",
 }  # fmt: skip
 
@@ -48,6 +50,8 @@ STATE_ICONS = {
     "warning": "triangle-alert",
     "error": "circle-x",
 }
+
+TICK = (Path(__file__).parent / "icons" / "tick.svg").as_posix()  # style sheets take pictures from files only
 
 # the colours of the theme in use, as module attributes; filled in by _use below
 ACCENT = ACCENT_DARK = TITLE = TEXT = MUTED = BORDER = BACKGROUND = PANEL = SELECTED = OK = WARNING = ERROR = ""
@@ -91,6 +95,12 @@ QLineEdit {{ border: 1px solid {c['field_border']}; border-radius: 5px; padding:
 QLineEdit:focus {{ border-color: {c['accent']}; }}
 QLineEdit:disabled {{ background: {c['disabled_field']}; color: {c['disabled_field_text']}; }}
 QLineEdit[invalid="true"] {{ border: 1px solid {c['error']}; background: {c['invalid_bg']}; color: {c['invalid_text']}; }}
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c['box_border']}; border-radius: 4px; background: {c['field']}; }}
+QCheckBox::indicator:hover {{ border-color: {c['accent']}; }}
+QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent_dark']}; image: url("{TICK}"); }}
+QCheckBox::indicator:disabled {{ border-color: {c['border']}; background: {c['disabled_field']}; }}
+QCheckBox::indicator:checked:disabled {{ background: {c['primary_disabled']}; border-color: {c['primary_disabled']}; }}
 QListWidget {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 8px; outline: none; padding: 3px; color: {c['text']}; }}
 QListWidget::item {{ padding: 5px 6px; border-radius: 5px; color: {c['text']}; }}
 QListWidget::item:selected {{ background: {c['selected']}; color: {c['text']}; }}
@@ -112,6 +122,7 @@ QHeaderView::section {{ background: {c['background']}; border: none; border-bott
 QLabel[role="title"] {{ font-size: 22pt; font-weight: 600; color: {c['text']}; }}
 QLabel[role="subtitle"] {{ font-size: {size + 1:g}pt; color: {c['muted']}; }}
 QLabel[role="heading"] {{ font-size: {size + 1.5:g}pt; font-weight: 600; color: {c['text']}; }}
+QLabel[role="subheading"] {{ font-weight: 600; color: {c['title']}; }}
 QLabel[role="issues"] {{ background: {c['issues_bg']}; border: 1px solid {c['issues_border']}; border-radius: 6px; padding: 7px 9px; color: {c['issues_text']}; }}
 QLabel[role="ready"] {{ background: {c['ready_bg']}; border: 1px solid {c['ready_border']}; border-radius: 6px; padding: 7px 9px; color: {c['ready_text']}; }}
 QWidget#viewbar {{ background: {c['panel']}; border-bottom: 1px solid {c['border']}; }}

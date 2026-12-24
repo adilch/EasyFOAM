@@ -30,6 +30,7 @@ from easyfoam.drawn import is_drawn, triangulate
 from easyfoam.gui import style  # noqa: E402
 from easyfoam.gui.icons import icon  # noqa: E402
 from easyfoam.model import FACES, Project, Shape  # noqa: E402
+from easyfoam.quantities import Quantity  # noqa: E402
 from easyfoam.results import CaseData  # noqa: E402
 
 PATCH_COLOURS = ["#4c78a8", "#f58518", "#54a24b", "#b279a2", "#e45756", "#72b7b2", "#9d755d", "#eeca3b"]
@@ -65,9 +66,7 @@ PICK_HINTS = {
             "Enter to finish, Esc to start again.",
     "off": "",
 }  # fmt: skip
-FIELD_UNITS = {"U": "m/s", "p": "m²/s²", "p_rgh": "Pa", "k": "m²/s²", "omega": "1/s", "epsilon": "m²/s³",
-               "nut": "m²/s", "alpha.water": "", "yPlus": "", "vorticity": "1/s", "wallShearStress": "m²/s²",
-               "age": "s", "bedShear": "Pa", "shieldsRatio": ""}  # fmt: skip
+WATER = "alpha.water"
 MARKER = "#e45756"
 LINE = "#f59e0b"
 ACCENT_LINE = "#2563eb"
@@ -122,6 +121,53 @@ def inside_channel(surface, structure):
     clipper.Update()
     cut = pv.wrap(clipper.GetOutput())
     return cut if cut.n_cells else surface
+
+
+def in_unit(data: CaseData, quantity: Quantity) -> CaseData:
+    """The results with the quantity in the unit it is shown in; what was read stays as it is."""
+    if quantity.factor == 1.0:
+        return data
+
+    def scaled(mesh):
+        if mesh is None or quantity.field not in mesh.array_names:
+            return mesh
+        copy = mesh.copy(deep=False)
+        for values in (copy.cell_data, copy.point_data):
+            if quantity.field in values:
+                values[quantity.field] = np.asarray(values[quantity.field], float) * quantity.factor
+        return copy
+
+    return CaseData(scaled(data.internal), {name: scaled(surface) for name, surface in data.patches.items()})
+
+
+def water_surface(internal):
+    """The free surface: where the cells are half water, half air."""
+    return internal.cell_data_to_point_data().contour([0.5], scalars=WATER)
+
+
+def value_range(meshes, field: str) -> tuple[float, float] | None:
+    """The range of a field on some meshes together (for a vector, of its length); it starts at 0 if it nearly does."""
+    ends = []
+    for mesh in meshes:
+        values = np.asarray(mesh.cell_data[field] if field in mesh.cell_data else mesh.point_data[field], float)
+        if values.ndim == 2:
+            values = np.linalg.norm(values, axis=1)
+        values = values[np.isfinite(values)]
+        if values.size:
+            ends += [float(values.min()), float(values.max())]
+    if not ends:
+        return None
+    low, high = min(ends), max(ends)
+    return (0.0 if 0.0 < low < 0.01 * high else low), high
+
+
+def number_format(low: float, high: float) -> str:
+    """How to write the numbers of a scale: 1967, not 1.97e+03, and enough figures to tell them apart."""
+    largest, span = max(abs(low), abs(high)), high - low
+    if 1000 <= largest < 1e7 and span >= 100:
+        return "%.0f"
+    figures = math.ceil(math.log10(largest / span)) + 2 if span > 0 else 3
+    return f"%.{min(max(figures, 3), 7)}g"
 
 
 def _face_centres(base) -> dict[str, list[float]]:
@@ -236,9 +282,11 @@ class Viewer(QWidget):
         self.apply_theme()
         self.plotter.add_axes()
         self._scene: str | None = None  # what is shown; the camera is kept while it stays the same
+        self._framed = None  # the domain the camera was last fitted to
         # picking: what a click does, and what it knows of the project
         self._names: dict = {}  # actor -> the shape or boundary it shows
-        self._field: str | None = None  # the quantity on screen
+        self._quantity: Quantity | None = None  # the one on screen
+        self.shown_range: tuple[float, float] | None = None  # its lowest and highest value there
         self._bounds = ((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))  # of the domain
         self._cell = 0.05  # size of a base cell
         self._free_surface = False
@@ -270,16 +318,32 @@ class Viewer(QWidget):
         self.plotter.clear()
         self._parts = {}
         self._names = {}
-        self._field = None
+        self._quantity = None
+        self.shown_range = None
         return fresh
 
     def _end(self, fresh: bool) -> None:
+        if fresh or self._out_of_sight():
+            self._framed = self._bounds
+            self.plotter.reset_camera()  # the same direction, at the new place and size
         if fresh:
-            self.plotter.reset_camera()
             self.plotter.view_isometric()
         self._draw_highlight()
         self._draw_markers()
         self.plotter.render()
+
+    def _out_of_sight(self) -> bool:
+        """Whether the domain is now somewhere else, or of another size, than when the camera was fitted: a survey,
+        a channel or a structure has taken its place, or that was undone. Small changes leave the view alone."""
+        if self._framed is None:
+            return True
+        (a, b), (c, d) = np.array(self._framed), np.array(self._bounds)
+        before, now = np.linalg.norm(b - a), np.linalg.norm(d - c)
+        return bool(np.linalg.norm((c + d - a - b) / 2) > before / 2 or now > 3 * before or now < before / 3)
+
+    def start_over(self) -> None:
+        """Another project is shown next: fit the view to it."""
+        self._scene = None
 
     def _add(self, mesh, name: str | None = None, **kw):
         """Add a mesh to the scene, remembering which shape or boundary it shows (for picking)."""
@@ -409,7 +473,7 @@ class Viewer(QWidget):
         """The position picked, what it is, and the value of the quantity shown there."""
         where = f"x {point[0]:.4g}   y {point[1]:.4g}   z {point[2]:.4g} m"
         name = self._names.get(picker.GetActor(), "")
-        value = self._value(picker) if self._field else ""
+        value = self._value(picker) if self._quantity else ""
         return "   ·   ".join(part for part in (where, name, value) if part)
 
     def _value(self, picker) -> str:
@@ -417,18 +481,17 @@ class Viewer(QWidget):
         if data is None:
             return ""
         mesh = pv.wrap(data)
-        field = self._field
+        field = self._quantity.field
         if field in mesh.cell_data:
             value = np.asarray(mesh.cell_data[field][picker.GetCellId()], float)
         elif field in mesh.point_data and picker.GetPointId() >= 0:
             value = np.asarray(mesh.point_data[field][picker.GetPointId()], float)
         else:
             return ""
-        unit = FIELD_UNITS.get(field, "")
         if value.size == 3:
             parts = ", ".join(f"{c:.3g}" for c in value)
-            return f"{field} {np.linalg.norm(value):.4g} {unit} ({parts})".replace("  ", " ")
-        return f"{field} {float(value.ravel()[0]):.4g} {unit}".strip()
+            return f"{self._quantity.name} {self._quantity.number(np.linalg.norm(value))} ({parts})"
+        return f"{self._quantity.name} {self._quantity.number(value.ravel()[0])}"
 
     def gauge_point(self, x: int, y: int) -> np.ndarray | None:
         """Where a click puts a gauge or probe: on what is under it, moved half a cell into the water, or on the bed
@@ -534,6 +597,7 @@ class Viewer(QWidget):
 
     # -- camera
     def fit(self) -> None:
+        self._framed = self._bounds
         self.plotter.reset_camera()
         self.plotter.render()
 
@@ -544,6 +608,7 @@ class Viewer(QWidget):
         else:
             vector, up = VIEWS[key]
             self.plotter.view_vector(vector, viewup=up)
+        self._framed = self._bounds
         self.plotter.reset_camera()
         self.plotter.render()
 
@@ -723,7 +788,9 @@ class Viewer(QWidget):
                 shape_color="white", point_size=1, always_visible=True, reset_camera=False,
             )  # fmt: skip
 
-    def _add_patches(self, data: CaseData, patch_types: Mapping[str, str], field: str | None, edges: bool):
+    def _add_patches(self, data: CaseData, patch_types: Mapping[str, str], field: str | None, edges: bool,
+                     look: dict | None = None):  # fmt: skip
+        """Draw the boundaries, coloured by ``field`` as ``look`` says; ``""`` draws them plain, ``None`` by name."""
         for index, (name, surface) in enumerate(data.patches.items()):
             if surface is None or surface.n_cells == 0:
                 continue
@@ -740,10 +807,8 @@ class Viewer(QWidget):
                 if field is None:
                     self._add(surface, name, color=colour, opacity=0.08, show_edges=edges, edge_color=colour,
                               reset_camera=False)  # fmt: skip
-            elif field is not None and field in surface.array_names:
-                self._add(surface, name, scalars=field, preference="cell", cmap="turbo", show_edges=edges,
-                          scalar_bar_args={"title": field, "color": style.colours()["view_text"]},
-                          reset_camera=False)  # fmt: skip
+            elif look is not None and field and field in surface.array_names:
+                self._add(surface, name, preference="cell", **look)
             else:
                 opacity = (0.12 if field is not None else 0.3) if wraps else 1.0
                 self._add(surface, name, color=SOLID if field is not None else colour,
@@ -768,45 +833,76 @@ class Viewer(QWidget):
         self,
         data: CaseData,
         patch_types: Mapping[str, str],
-        field: str | None,
+        quantity: Quantity | None,
         mode: str = "slice",
         normal: str = "y",
         position: float = 0.5,
         edges: bool = False,
-        time: float | None = None,
+        when: str = "",
+        colour_map: str = "turbo",
+        limits: tuple[float, float] | None = None,
     ) -> None:
-        if mode == "mesh" or field is None:
+        """Draw a quantity; ``limits`` are the values of the first and the last colour (``None``: what is shown)."""
+        if mode == "mesh" or quantity is None:
             self.show_mesh(data, patch_types)
             return
         fresh = self._begin("results")
-        self._field = field
-        internal = data.internal
-        if mode == "water" and "alpha.water" in internal.array_names:
-            # the free surface: where the cells are half water, half air
-            self._add_patches(data, patch_types, "", edges=False)
-            surface = internal.cell_data_to_point_data().contour([0.5], scalars="alpha.water")
-            if surface.n_points:
-                if field != "alpha.water" and field in surface.array_names:
-                    self._add(surface, "water surface", scalars=field, cmap="turbo", smooth_shading=True,
-                              show_edges=edges, reset_camera=False,
-                              scalar_bar_args={"title": field, "color": style.colours()["view_text"]})  # fmt: skip
-                else:
+        self._quantity = quantity
+        field = quantity.field
+        data = in_unit(data, quantity)
+        shown = self._coloured(data, patch_types, field, mode, normal, position)
+        self.shown_range = quantity.limits or value_range(shown.values(), field)
+        clim = limits or self.shown_range
+        if clim is not None and clim[1] <= clim[0]:  # one value everywhere: a scale needs two ends
+            margin = max(abs(clim[0]) * 1e-3, 1e-12)
+            clim = (clim[0] - margin, clim[0] + margin)
+        look = {
+            "scalars": field, "cmap": colour_map, "clim": clim, "show_edges": edges, "reset_camera": False,
+            # no title of its own: it would lie over the model, and the heading of the view says what is shown
+            "scalar_bar_args": {"title": " ", "color": style.colours()["view_text"], "fmt": number_format(*clim or (0, 1))},
+        }  # fmt: skip
+        # in a slice or on the water the walls are drawn plain, for context
+        self._add_patches(data, patch_types, field if mode == "surface" else "", edges and mode == "surface",
+                          look if shown else None)  # fmt: skip
+        if mode == "water" and WATER in data.internal.array_names:
+            surface = shown.get("water surface")
+            if surface is not None:
+                self._add(surface, "water surface", smooth_shading=True, **look)
+            else:
+                surface = water_surface(data.internal)
+                if surface.n_points:
                     self._add(surface, "water surface", color=WATER_BLUE, smooth_shading=True, show_edges=edges,
                               reset_camera=False)  # fmt: skip
-        elif mode == "surface":
-            self._add_patches(data, patch_types, field, edges)
-        else:
-            self._add_patches(data, patch_types, "", edges=False)  # walls in plain colour for context
-            bounds = internal.bounds
-            axis = AXIS[normal]
-            lo, hi = bounds[2 * axis], bounds[2 * axis + 1]
-            origin = list(internal.center)
-            origin[axis] = lo + (hi - lo) * min(max(position, 0.001), 0.999)
-            cut = internal.slice(normal=normal, origin=origin)
-            if cut.n_cells and field in cut.array_names:
-                self._add(cut, f"slice normal to {normal}", scalars=field, preference="cell", cmap="turbo",
-                          show_edges=edges, scalar_bar_args={"title": field, "color": style.colours()["view_text"]},
-                          reset_camera=False)  # fmt: skip
-        label = field if time is None else f"{field}   at {time:g}"
-        self.plotter.add_text(label, position="upper_left", font_size=11, color=style.colours()["view_text"])
+        elif mode != "surface":
+            for name, cut in shown.items():
+                self._add(cut, name, preference="cell", **look)
+        title = f"{quantity.label}   {when}".strip()
+        if not shown and not (mode == "water" and field == WATER):
+            title += "\nno values here"  # such as a quantity that was computed for the last time only
+        self.plotter.add_text(title, position="upper_left", font_size=11,
+                              color=style.colours()["view_text"])  # fmt: skip
         self._end(fresh)
+
+    def _coloured(self, data: CaseData, patch_types: Mapping[str, str], field: str, mode: str, normal: str,
+                  position: float) -> dict[str, pv.DataSet]:  # fmt: skip
+        """What gets the colours of the quantity in this view, by name."""
+        internal = data.internal
+        if mode == "surface":
+            return {name: surface for name, surface in data.patches.items()
+                    if surface is not None and surface.n_cells and field in surface.array_names
+                    and patch_types.get(name, "patch") not in OPEN_TYPES}  # fmt: skip
+        if mode == "water" and WATER in internal.array_names:  # the free surface: half water, half air
+            surface = water_surface(internal)
+            return {"water surface": surface} if surface.n_points and field != WATER and field in surface.array_names else {}
+        axis = AXIS[normal]
+        lo, hi = internal.bounds[2 * axis], internal.bounds[2 * axis + 1]
+        origin = list(internal.center)
+        origin[axis] = lo + (hi - lo) * min(max(position, 0.001), 0.999)
+        cut = internal.slice(normal=normal, origin=origin)
+        return {f"slice normal to {normal}": cut} if cut.n_cells and field in cut.array_names else {}
+
+    def range_of(self, data: CaseData, patch_types: Mapping[str, str], quantity: Quantity, mode: str, normal: str,
+                 position: float) -> tuple[float, float] | None:  # fmt: skip
+        """The lowest and highest value this view would show of these results, without drawing them."""
+        data = in_unit(data, quantity)
+        return value_range(self._coloured(data, patch_types, quantity.field, mode, normal, position).values(), quantity.field)

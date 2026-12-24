@@ -109,20 +109,20 @@
 <section class="step" id="step-11">
 <h2><span class="step-number">11</span>Watch the drag settle</h2>
 <p>Open the <strong>Forces</strong> tab while the run goes on. The drag coefficient <code>Cd</code> swings at first and then flattens out. A force that no longer changes is a better sign of a finished run than the residuals.</p>
-<p>On this coarse mesh <code>Cd</code> ends near <strong>0.21</strong>. Measurements for a smooth sphere at this speed lie between 0.1 and 0.5, because the flow is right at the point where the drag suddenly drops; a finer mesh is needed to say more.</p>
+<p>On this coarse mesh <code>Cd</code> ends between <strong>0.21 and 0.24</strong>. It differs a little from run to run, because the wake behind the sphere never comes quite to rest. Measurements for a smooth sphere at this speed lie between 0.1 and 0.5, because the flow is right at the point where the drag suddenly drops; a finer mesh is needed to say more.</p>
 <ol class="marks"><li>Open the <strong>Forces</strong> tab.</li><li>The latest coefficients, and the forces in newtons.</li></ol>
 <figure><a href="img/sphere/11.webp" class="zoom"><img src="img/sphere/11.webp" alt="Air flow past a sphere, step 11: Watch the drag settle" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-12">
 <h2><span class="step-number">12</span>The flow around the sphere</h2>
 <p>A slice through the middle shows the air slowing to a stop at the front of the sphere, speeding up over the top and bottom, and leaving a slow wake behind.</p>
-<ol class="marks"><li><strong>Quantity</strong>: <code>U</code>. Try <code>p</code> for the pressure, too.</li><li><strong>Slice plane</strong>: <em>Normal to y</em>.</li><li>Drag <strong>Slice position</strong> to move the slice through the tunnel.</li></ol>
+<ol class="marks"><li><strong>Quantity</strong>: <em>Velocity [m/s]</em>. Try <em>Pressure [Pa]</em>, too.</li><li><strong>Slice plane</strong>: <em>Normal to y</em>.</li><li>Drag <strong>Slice position</strong> to move the slice through the tunnel.</li></ol>
 <figure><a href="img/sphere/12.webp" class="zoom"><img src="img/sphere/12.webp" alt="Air flow past a sphere, step 12: The flow around the sphere" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-13">
 <h2><span class="step-number">13</span>Is the mesh fine enough at the wall?</h2>
 <p>Turbulence models make assumptions about the thin layer of air next to a wall, and those only hold if the first cell has the right height. The number that tells you is called <strong>y+</strong>. With wall functions, as used here, it should lie roughly between 30 and 300.</p>
-<p>Here it runs from about 130 to 1100, with a mean near 600: the cells on the sphere are too thick. That is the honest verdict on this quick example mesh, and the reason its drag figure is only a rough one. The next step shows what to do about it.</p>
+<p>Here it runs from about 130 to more than 1000, with a mean near 600: the cells on the sphere are too thick. That is the honest verdict on this quick example mesh, and the reason its drag figure is only a rough one. The next step shows what to do about it.</p>
 <ol class="marks"><li>Under <strong>Derived quantities</strong>, choose <em>y+ (wall resolution)</em>.</li><li>Click <strong>Compute for the latest result</strong>. The sphere is then coloured by y+.</li><li>The range of y+ on each wall is written here.</li></ol>
 <figure><a href="img/sphere/13.webp" class="zoom"><img src="img/sphere/13.webp" alt="Air flow past a sphere, step 13: Is the mesh fine enough at the wall?" loading="lazy" width="1900" height="1125"></a></figure>
 </section>

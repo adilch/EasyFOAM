@@ -236,11 +236,10 @@ Open items:
 
 Open items:
 
-- Re-take the tutorial pictures with the new toolbar, sections and view bar.
 - More checks in reports: rating curves against weir formulas, energy dissipation of basins, culvert
   control (inlet or outlet).
 
-## v0.14.1 - no way to lose work (this version)
+## v0.14.1 - no way to lose work (done)
 
 - The project file is written beside the old one and swapped in, so a power cut or a full disk leaves
   it whole; earlier versions are kept in `.easyfoam/versions` (the last five, and one about every ten
@@ -250,10 +249,29 @@ Open items:
 - A project with settings of a newer EasyFOAM opens to look at only: saving it would lose them.
 - Opening another project saves the one open first, and waits for a running task.
 
+## v0.15 - says what is wrong, and what you see (this version)
+
+- **Failed runs explained** in plain words, with the settings that repair them and a button that
+  applies them and runs again: runs that blow up, a point outside the mesh, a mesh on the wrong side of
+  a shape, too many cores, too few cells, no memory or disk space left, missing files, no pressure
+  anywhere, an OpenFOAM that does not start. The messages were collected by breaking projects on
+  purpose. A run that finished with time steps far too long is pointed out as well.
+- **Errors of EasyFOAM itself** no longer vanish: they are shown once, written to a log file
+  (`~/.easyfoam/easyfoam.log`) and turned into a report for a GitHub issue without names of people,
+  computers and folders. A hard crash is reported at the next start.
+- **Results by name and unit**, the pressure in pascals in every kind of flow.
+- **A colour scale that can be set**: colour map (two of them safe for colour-blind readers), range
+  fixed per quantity or fitted to the whole run, remembered with the project.
+- Small repairs: the 3D view follows the model when a survey, a channel or another project moves it out
+  of sight; the axes of the plots keep the unit their label states; a channel no longer makes the
+  Geometry step wider than its panel.
+- All pictures of the window in the tutorials and the README taken again.
+
 Open items:
 
-- A crash report with a log file; runs that carry on when the window closes; checks of disk space and
-  memory before a run; tests on GitHub at every push.
+- Runs that carry on when the window closes; checks of disk space and memory before a run; tests on
+  GitHub at every push.
+- The pressure at a boundary is still entered as p/ρ in single-fluid flow.
 
 ## Next for hydraulics
 

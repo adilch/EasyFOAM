@@ -110,14 +110,14 @@
 <h2><span class="step-number">11</span>The speed along the pipe</h2>
 <p>On a slice along the pipe you can watch the profile develop: flat at the inlet, then the fluid near the wall slows down and the middle speeds up, until the profile no longer changes.</p>
 <p>Now the check. Theory says the middle ends up at <strong>twice</strong> the average speed, 2.0 m/s. The top of the colour scale reads about <strong>1.93 m/s</strong>: within 4 % on this coarse mesh.</p>
-<ol class="marks"><li><strong>Quantity</strong>: <code>U</code>.</li><li><strong>Slice plane</strong>: <em>Normal to y</em>.</li><li>Click <strong>+Y</strong> to look at the slice from the side.</li></ol>
+<ol class="marks"><li><strong>Quantity</strong>: <em>Velocity [m/s]</em>.</li><li><strong>Slice plane</strong>: <em>Normal to y</em>.</li><li>Click <strong>+Y</strong> to look at the slice from the side.</li></ol>
 <figure><a href="img/pipe/11.webp" class="zoom"><img src="img/pipe/11.webp" alt="Laminar flow in a pipe, step 11: The speed along the pipe" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-12">
 <h2><span class="step-number">12</span>The pressure drop</h2>
-<p>Switch the quantity to the pressure. It falls evenly along the developed part of the pipe. Theory gives 32 × viscosity × speed / diameter² = 32 × 0.004 × 1 / 0.04 = <strong>3.2</strong> per metre; the simulation gives about 3.15.</p>
-<p>EasyFOAM shows the pressure divided by the density (in m²/s²). Multiply by the density, here 1000 kg/m³, to get pascals: 3200 Pa per metre.</p>
-<ol class="marks"><li><strong>Quantity</strong>: <code>p</code>.</li></ol>
+<p>Switch the quantity to the pressure. It falls evenly along the developed part of the pipe. Theory gives 32 × density × viscosity × speed / diameter² = 32 × 1000 × 0.004 × 1 / 0.04 = <strong>3200 Pa</strong> per metre; the simulation gives about 3150 Pa.</p>
+<p>The pressure is measured from the outlet, where you set it to 0, and leaves out the weight of the fluid.</p>
+<ol class="marks"><li><strong>Quantity</strong>: <em>Pressure [Pa]</em>.</li></ol>
 <figure><a href="img/pipe/12.webp" class="zoom"><img src="img/pipe/12.webp" alt="Laminar flow in a pipe, step 12: The pressure drop" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-13">

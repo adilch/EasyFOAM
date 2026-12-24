@@ -192,7 +192,7 @@ round the bend.
 Give the size of the bed material, **8 mm** gravel, and press **Bed shear stress and sediment
 movement**. OpenFOAM works out the shear stress the water puts on the walls and EasyFOAM colours the
 bed with it, seen from above. The text gives the largest stress and the stress at which 8 mm gravel
-starts to move (Shields). Choose **sedimentMobility** under **Quantity**: above 1, the bed would move.
+starts to move (Shields). Choose *Sediment mobility* under **Quantity**: above 1, the bed would move.
 """,
             screen="Results",
             before=bed_shear,

@@ -152,7 +152,7 @@ longer than it is high and the waves are small, they look gentle: that is how th
             before=show_waves,
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `alpha.water`."),
+                Mark("w.results_panel.field", "**Quantity**: *Water fraction*."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to y*."),
                 Mark("w.results_panel.time", "Step through **Saved time** to see the waves travel."),
             ],

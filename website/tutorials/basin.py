@@ -110,7 +110,7 @@ the lid. The outlet holds the tailwater at the sequent depth, **0.32 m**, as a T
         Step(
             title="The jump in the basin",
             text="""
-Show **alpha.water** on a slice through the middle of the channel, seen from the side. The jet
+Show the **water fraction** on a slice through the middle of the channel, seen from the side. The jet
 strikes the chute blocks and the baffle blocks, the jump rolls over them, and the end sill lifts the
 water to the tailwater depth: the jump is over by the end of the basin.
 """,
@@ -118,7 +118,7 @@ water to the tailwater depth: the jump is over by the end of the basin.
             before=show_jump,
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `alpha.water`, the share of water."),
+                Mark("w.results_panel.field", "**Quantity**: *Water fraction*, the share of water in each cell."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to y*, a side view."),
             ],
         ),

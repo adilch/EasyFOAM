@@ -25,7 +25,7 @@ TUTORIAL = Tutorial(
     intro="""
 Rivers, spillways, tanks and waves all have a **free surface**: water below, air above, and a
 boundary between them that moves. EasyFOAM follows it by storing, for every cell, the share of the
-cell that is full of water (a number between 0 and 1 called `alpha.water`).
+cell that is full of water (the *water fraction*, a number between 0 and 1).
 
 The dam break is the simplest such case. A column of water stands in one corner of a tank; at time
 zero the invisible dam holding it disappears. The tank is a thin slice, one cell thick, so the run
@@ -133,7 +133,7 @@ from start to end: a quick check that no water is lost.
         Step(
             title="The collapse",
             text="""
-When the run ends, look at `alpha.water` on a slice: red is water, blue is air. At 0.2 s the column
+When the run ends, look at the water fraction on a slice: red is water, blue is air. At 0.2 s the column
 has slumped and a tongue of water is racing along the floor.
 """,
             screen="Results",
@@ -141,7 +141,7 @@ has slumped and a tongue of water is racing along the floor.
             cover=True,
             marks=[
                 Mark("w.results_panel.time", "**Saved time**: `0.2`."),
-                Mark("w.results_panel.field", "**Quantity**: `alpha.water`."),
+                Mark("w.results_panel.field", "**Quantity**: *Water fraction*."),
                 Mark("w.results_panel.mode", "**Show**: *Slice through the flow*."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to y*."),
             ],
@@ -162,6 +162,8 @@ back on itself.
 - Use `92`, `1`, `92` cells: the water surface becomes sharper and the splash shows more detail.
 - In the Physics step choose *Free surface, sharper interface* as the flow type and compare.
 - Make the column taller, or add a second box of water on the other side.
+- Spoil it: in the Run step, keep the Courant number below `20` instead and run again. The run finishes,
+  but its time steps are far too long, and EasyFOAM says so and offers to put it right.
 - Click **Open in ParaView** and press play to watch the collapse as a film.
 """,
         ),

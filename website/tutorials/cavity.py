@@ -227,7 +227,7 @@ ends, EasyFOAM jumps to the results by itself.
             tab="Residuals",
             before=lambda d: d.run(),
             marks=[
-                Mark("tab('Residuals')", "The residuals of the velocity (`Ux`, `Uy`) and the pressure (`p`) fall by several powers of ten.", "top"),
+                Mark("tab('Residuals')", "The residuals of the velocity and the pressure fall by several powers of ten.", "top"),
                 Mark("step('Run')", "The **Run** step shows that the run finished."),
             ],
         ),
@@ -236,12 +236,15 @@ ends, EasyFOAM jumps to the results by itself.
             text="""
 The **Results** step shows the speed on a slice through the box: fast under the lid, slow in the
 corners, with one large eddy turning in the middle.
+
+Quantities are listed by name and unit. The files and ParaView use OpenFOAM's own short names, such as
+`U` for the velocity: rest the mouse on a quantity to see its name there.
 """,
             screen="Results",
             before=show_the_speed,
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `U` is the speed, `p` the pressure."),
+                Mark("w.results_panel.field", "**Quantity**: *Velocity [m/s]*. Try *Pressure [Pa]*, too."),
                 Mark("w.results_panel.mode", "**Show**: *Slice through the flow*."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to z* looks straight into the box."),
                 Mark("w.results_panel.time", "**Saved time** steps through the saved iterations."),

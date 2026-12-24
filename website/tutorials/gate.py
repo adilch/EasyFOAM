@@ -115,7 +115,7 @@ through the saved times and you can see the gate itself rise in the 3D view.
             cover=True,
             marks=[
                 Mark("w.results_panel.time", "**Saved time**: `0.7`."),
-                Mark("w.results_panel.mode", "**Show**: *Water surface*, coloured by `U`, the speed."),
+                Mark("w.results_panel.mode", "**Show**: *Water surface*, coloured by the *Velocity*."),
             ],
         ),
         Step(

@@ -111,13 +111,14 @@
 <section class="step" id="step-11">
 <h2><span class="step-number">11</span>Watch it converge</h2>
 <p>While the run goes on, the <strong>Residuals</strong> plot shows how much each quantity still changes from one iteration to the next. Lines that fall steadily mean the solution is settling down. When the run ends, EasyFOAM jumps to the results by itself.</p>
-<ol class="marks"><li>The residuals of the velocity (<code>Ux</code>, <code>Uy</code>) and the pressure (<code>p</code>) fall by several powers of ten.</li><li>The <strong>Run</strong> step shows that the run finished.</li></ol>
+<ol class="marks"><li>The residuals of the velocity and the pressure fall by several powers of ten.</li><li>The <strong>Run</strong> step shows that the run finished.</li></ol>
 <figure><a href="img/cavity/11.webp" class="zoom"><img src="img/cavity/11.webp" alt="Lid-driven cavity, step 11: Watch it converge" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-12">
 <h2><span class="step-number">12</span>Look at the flow</h2>
 <p>The <strong>Results</strong> step shows the speed on a slice through the box: fast under the lid, slow in the corners, with one large eddy turning in the middle.</p>
-<ol class="marks"><li><strong>Quantity</strong>: <code>U</code> is the speed, <code>p</code> the pressure.</li><li><strong>Show</strong>: <em>Slice through the flow</em>.</li><li><strong>Slice plane</strong>: <em>Normal to z</em> looks straight into the box.</li><li><strong>Saved time</strong> steps through the saved iterations.</li><li>Click <strong>−Z</strong> to look straight at the slice.</li></ol>
+<p>Quantities are listed by name and unit. The files and ParaView use OpenFOAM's own short names, such as <code>U</code> for the velocity: rest the mouse on a quantity to see its name there.</p>
+<ol class="marks"><li><strong>Quantity</strong>: <em>Velocity [m/s]</em>. Try <em>Pressure [Pa]</em>, too.</li><li><strong>Show</strong>: <em>Slice through the flow</em>.</li><li><strong>Slice plane</strong>: <em>Normal to z</em> looks straight into the box.</li><li><strong>Saved time</strong> steps through the saved iterations.</li><li>Click <strong>−Z</strong> to look straight at the slice.</li></ol>
 <figure><a href="img/cavity/12.webp" class="zoom"><img src="img/cavity/12.webp" alt="Lid-driven cavity, step 12: Look at the flow" loading="lazy" width="1900" height="1125"></a></figure>
 </section>
 <section class="step" id="step-13">

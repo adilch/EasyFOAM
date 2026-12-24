@@ -16,6 +16,7 @@ _SOLVE = re.compile(rf"Solving for (\S+), Initial residual = {_NUM}, Final resid
 _COURANT = re.compile(rf"^Courant Number mean: {_NUM} max: {_NUM}")
 _CONTINUITY = re.compile(rf"continuity errors : sum local = {_NUM}, global = {_NUM}")
 _EXEC = re.compile(rf"^ExecutionTime = {_NUM} s")
+_RANK = re.compile(r"^\[\d+\]\s*")  # which core says so, in a parallel run
 _PHASE = re.compile(rf"^Phase-1 volume fraction = {_NUM}")
 _BODY = re.compile(r"^Rigid-body motion of the (\S+)")
 _CENTRE = re.compile(rf"^\s*Centre of (?:rotation|mass): \({_NUM} {_NUM} {_NUM}\)")
@@ -76,7 +77,7 @@ class LogParser:
             self._collect_error(line)
             return
         if "FOAM FATAL" in line:
-            self._error_lines = [line.replace("-->", "").strip()]
+            self._error_lines = [_RANK.sub("", line).replace("-->", "").strip()]
             self.error = self._error_lines[0]
             return
 
@@ -143,8 +144,8 @@ class LogParser:
 
     def _collect_error(self, line: str) -> None:
         assert self._error_lines is not None
-        text = line.strip()
-        if text.startswith("FOAM aborting") or text.startswith("FOAM exiting"):
+        text = _RANK.sub("", line).strip()
+        if text.startswith(("FOAM aborting", "FOAM exiting", "FOAM parallel run")):
             self._error_lines = None  # block complete; keep self.error
             return
         if text and len(self.error.splitlines()) < _ERROR_MAX_LINES:

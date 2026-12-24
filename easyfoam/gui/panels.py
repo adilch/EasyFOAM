@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from easyfoam import geometry
 from easyfoam import structures as sm
 from easyfoam.foam.boundaryfile import Patch
+from easyfoam.gui.colourscale import ColourScale
 from easyfoam.gui.icons import icon
 from easyfoam.gui.layout import FoldingGroup
 from easyfoam.gui.series import describe as describe_series
@@ -54,6 +55,7 @@ from easyfoam.model import (
     ks_from_manning,
     manning_from_ks,
 )
+from easyfoam.quantities import Quantity, quantities
 from easyfoam.solvers import (
     MATERIALS,
     POST_FUNCTIONS,
@@ -272,7 +274,6 @@ class GeometryPanel(Panel):
         channel_row.addWidget(self.channel_button)
         channel_row.addWidget(self.terrain_button)
         channel_row.addWidget(self.structure_button)
-        channel_row.addWidget(self.remove_channel_button)
         channel_row.addStretch(1)
 
         self.role = QComboBox()
@@ -408,6 +409,7 @@ class GeometryPanel(Panel):
         layout = QVBoxLayout(self)
         layout.addLayout(channel_row)
         layout.addWidget(self.channel_summary)
+        layout.addWidget(self.remove_channel_button, 0, Qt.AlignmentFlag.AlignLeft)  # a fourth in the row is too wide
         layout.addWidget(_hint("Surfaces to mesh around, and regions where the mesh should be finer."))
         layout.addWidget(self.empty_hint)
         layout.addWidget(self.shape_list, 1)
@@ -2294,6 +2296,7 @@ class ResultsPanel(Panel):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._quantities: dict[str, Quantity] = {}  # what the results hold, by field
         self.source = QComboBox()
         self.source.addItem("The flow run", "flow")
         self.source.addItem("The tracer test", "tracer-test")
@@ -2312,6 +2315,7 @@ class ResultsPanel(Panel):
         self.position.setRange(0, 100)
         self.position.setValue(50)
         self.edges = QCheckBox("Show cell edges")
+        self.colours = ColourScale()
 
         form = QFormLayout()
         form.addRow("Results of", self.source)
@@ -2420,6 +2424,7 @@ class ResultsPanel(Panel):
 
         layout = QVBoxLayout(self)
         layout.addWidget(box)
+        layout.addWidget(self.colours)
         layout.addWidget(refresh)
         layout.addWidget(paraview)
         layout.addWidget(self.report_button)
@@ -2428,8 +2433,10 @@ class ResultsPanel(Panel):
         layout.addWidget(self.hydraulics_box)
         layout.addStretch(1)
 
-        for combo in (self.time, self.field, self.mode, self.normal):
+        self.field.currentIndexChanged.connect(self._field_chosen)
+        for combo in (self.time, self.mode, self.normal):
             combo.currentIndexChanged.connect(self._emit_view)
+        self.colours.changed.connect(self._emit_view)
         self.source.currentIndexChanged.connect(self._source_chosen)
         self.position.sliderReleased.connect(self._emit_view)
         self.edges.toggled.connect(self._emit_view)
@@ -2437,6 +2444,25 @@ class ResultsPanel(Panel):
     def _emit_view(self, *_args) -> None:
         if not self._loading:
             self.view_changed.emit()
+
+    def quantity(self) -> Quantity | None:
+        """The quantity chosen, with its name and unit."""
+        return self._quantities.get(self.field.currentData())
+
+    def _field_chosen(self, _index: int) -> None:
+        if self._loading:
+            return
+        self._follow_field()
+        self._emit_view()
+
+    def _follow_field(self) -> None:
+        """The colours belong to the quantity, and one that exists only on the walls is shown there."""
+        chosen = self.quantity()
+        self.colours.set_quantity(chosen)
+        self.field.setToolTip(chosen.tip if chosen else "")
+        if chosen is not None and chosen.on_walls and self.mode.currentData() in ("slice", "water"):
+            with self.loading():
+                self.mode.setCurrentIndex(self.mode.findData("surface"))
 
     def _source_chosen(self, _index: int) -> None:
         if not self._loading:
@@ -2452,17 +2478,24 @@ class ResultsPanel(Panel):
     def set_available(self, times: Sequence[float], fields: Sequence[str]) -> None:
         with self.loading():
             previous_field = self.field.currentData()
+            steady = self.project is not None and SOLVERS[self.project.physics.solver].steady
             self.time.clear()
             for t in times:
-                self.time.addItem(f"{t:g}", t)
+                self.time.addItem(f"iteration {t:g}" if steady and self.source.currentData() == "flow" else f"{t:g} s", t)
             if times:
                 self.time.setCurrentIndex(len(times) - 1)
             self.field.clear()
-            for name in fields:
-                self.field.addItem(name, name)
+            listed = quantities(fields, self.project)
+            self._quantities = {q.field: q for q in listed}
+            for before, q in zip([None, *listed], listed):
+                if q.aside and before is not None and not before.aside:
+                    self.field.insertSeparator(self.field.count())  # what only the solver needs comes last
+                self.field.addItem(q.label, q.field)
+                self.field.setItemData(self.field.count() - 1, q.tip, Qt.ItemDataRole.ToolTipRole)
             wanted = previous_field if previous_field in fields else ("U" if "U" in fields else None)
             if wanted:
                 self.field.setCurrentIndex(self.field.findData(wanted))
+        self._follow_field()
         self.info.setText(
             f"{len(times)} saved time(s), {len(fields)} quantities." if fields
             else "No results yet. Run the simulation first."
@@ -2492,6 +2525,7 @@ class ResultsPanel(Panel):
             index = self.field.findData(name)
             if index >= 0:
                 self.field.setCurrentIndex(index)
+            self._follow_field()
             if mode is not None:
                 self.mode.setCurrentIndex(max(0, self.mode.findData(mode)))
         self.view_changed.emit()

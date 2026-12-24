@@ -163,9 +163,10 @@ with the pressure of the wind on the body's frontal area, here a disc of radius 
 Open the **Forces** tab while the run goes on. The drag coefficient `Cd` swings at first and then
 flattens out. A force that no longer changes is a better sign of a finished run than the residuals.
 
-On this coarse mesh `Cd` ends near **0.21**. Measurements for a smooth sphere at this speed lie
-between 0.1 and 0.5, because the flow is right at the point where the drag suddenly drops; a
-finer mesh is needed to say more.
+On this coarse mesh `Cd` ends between **0.21 and 0.24**. It differs a little from run to run, because
+the wake behind the sphere never comes quite to rest. Measurements for a smooth sphere at this
+speed lie between 0.1 and 0.5, because the flow is right at the point where the drag suddenly
+drops; a finer mesh is needed to say more.
 """,
             screen="Run",
             tab="Forces",
@@ -185,7 +186,7 @@ over the top and bottom, and leaving a slow wake behind.
             before=show_speed,
             cover=True,
             marks=[
-                Mark("w.results_panel.field", "**Quantity**: `U`. Try `p` for the pressure, too."),
+                Mark("w.results_panel.field", "**Quantity**: *Velocity [m/s]*. Try *Pressure [Pa]*, too."),
                 Mark("w.results_panel.normal", "**Slice plane**: *Normal to y*."),
                 Mark("w.results_panel.position", "Drag **Slice position** to move the slice through the tunnel."),
             ],
@@ -197,7 +198,7 @@ Turbulence models make assumptions about the thin layer of air next to a wall, a
 if the first cell has the right height. The number that tells you is called **y+**. With wall
 functions, as used here, it should lie roughly between 30 and 300.
 
-Here it runs from about 130 to 1100, with a mean near 600: the cells on the sphere are too thick.
+Here it runs from about 130 to more than 1000, with a mean near 600: the cells on the sphere are too thick.
 That is the honest verdict on this quick example mesh, and the reason its drag figure is only a
 rough one. The next step shows what to do about it.
 """,

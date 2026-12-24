@@ -172,7 +172,7 @@ class CaseLock:
         except OSError:
             return False
         try:
-            free = _lock(handle)
+            free = lock_file(handle)
         except OSError:
             handle.close()
             return False
@@ -197,7 +197,7 @@ class CaseLock:
             handle.seek(0)
             handle.truncate()  # the empty file stays: removing it could take a lock away from the next one
             handle.flush()
-            _unlock(handle)
+            unlock_file(handle)
         with contextlib.suppress(OSError):
             handle.close()
 
@@ -205,7 +205,7 @@ class CaseLock:
 if os.name == "nt":
     import msvcrt
 
-    def _lock(handle) -> bool:
+    def lock_file(handle) -> bool:
         """Lock the file for this program; False if another one has it."""
         os.lseek(handle.fileno(), _LOCKED_BYTE, os.SEEK_SET)
         try:
@@ -216,14 +216,14 @@ if os.name == "nt":
             raise
         return True
 
-    def _unlock(handle) -> None:
+    def unlock_file(handle) -> None:
         os.lseek(handle.fileno(), _LOCKED_BYTE, os.SEEK_SET)
         msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 else:
     import fcntl
 
-    def _lock(handle) -> bool:
+    def lock_file(handle) -> bool:
         """Lock the file for this program; False if another one has it."""
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -231,5 +231,5 @@ else:
             return False
         return True
 
-    def _unlock(handle) -> None:
+    def unlock_file(handle) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

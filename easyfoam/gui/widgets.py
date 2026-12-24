@@ -29,6 +29,12 @@ NOT_NEGATIVE = at_least(0)
 FRACTION = between(0, 1)
 
 
+def plain_numbers(plot) -> None:
+    """Numbers in the unit the label of the axis states, instead of pyqtgraph's own "Time [s] (x0.001)"."""
+    for side in ("left", "bottom"):
+        plot.getAxis(side).enableAutoSIPrefix(False)
+
+
 class FloatEdit(QLineEdit):
     """A line edit for one number.
 
@@ -56,6 +62,10 @@ class FloatEdit(QLineEdit):
     def unit(self) -> str:
         """The unit of the field: as given, or read from its label each time (labels change, e.g. time and iterations)."""
         return self._unit if self._unit is not None else self._label_unit()
+
+    def set_unit(self, unit: str | None) -> None:
+        """What the field measures from now on (``None``: what its label says)."""
+        self._unit = unit
 
     def _label_unit(self) -> str:
         """The unit in brackets in the label of this field's form row (or of the row it sits in)."""
