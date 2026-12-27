@@ -15,7 +15,7 @@ _TIME = re.compile(rf"^Time = {_NUM}s?\s*$")
 _SOLVE = re.compile(rf"Solving for (\S+), Initial residual = {_NUM}, Final residual = {_NUM}")
 _COURANT = re.compile(rf"^Courant Number mean: {_NUM} max: {_NUM}")
 _CONTINUITY = re.compile(rf"continuity errors : sum local = {_NUM}, global = {_NUM}")
-_EXEC = re.compile(rf"^ExecutionTime = {_NUM} s")
+_EXEC = re.compile(rf"^ExecutionTime = {_NUM} s(?:\s+ClockTime = {_NUM} s)?")
 _RANK = re.compile(r"^\[\d+\]\s*")  # which core says so, in a parallel run
 _PHASE = re.compile(rf"^Phase-1 volume fraction = {_NUM}")
 _BODY = re.compile(r"^Rigid-body motion of the (\S+)")
@@ -52,6 +52,8 @@ class LogParser:
         #: (time, sum local, global)
         self.continuity: list[tuple[float, float, float]] = []
         self.execution_time: float | None = None
+        #: seconds on the clock: more than the computer time when the machine was busy or waited for the disk
+        self.clock_time: float | None = None
         #: (time, share of the domain filled with water) for free-surface runs
         self.water_fraction: list[tuple[float, float]] = []
         self._phase_this_step = False
@@ -101,6 +103,8 @@ class LogParser:
         m = _EXEC.match(line)
         if m:
             self.execution_time = float(m.group(1))
+            if m.group(2) is not None:
+                self.clock_time = float(m.group(2))
             return
 
         if not self.times:

@@ -8,7 +8,7 @@ Geometry, meshing, case set-up, running and results in one window, driving
 
 ![EasyFOAM showing a hydraulic jump below a sluice gate, with its long section](docs/images/Workspace.png)
 
-Status: **v0.15.0, alpha.** The whole loop works for incompressible flow around
+Status: **v0.16.0, alpha.** The whole loop works for incompressible flow around
 bodies, inside pipes and ducts, and with a free water surface (weirs, spillways,
 dam breaks, channels, river reaches, hydraulic structures), including gates that
 move and bodies that float; see [what works](#what-works-today) and the
@@ -84,10 +84,11 @@ Good free tools already exist: [BARAM](https://github.com/nextfoam/baram)
 | Contact tanks | Several tracers with inlet concentrations, first-order decay (chlorine) and the age of the water; a tracer test (step or pulse) giving T10, mean residence time, baffling factor and Morrill index, and the residual of a decaying substance at the outlet |
 | Moving shapes | A solid shape can move to a new position over a set time (a gate that opens), swing back and forth, or float: a floating body is moved by the water and its own weight (6DoF), with its mass and inertia worked out from its shape and density; live plot of position and tilt |
 | Physics | Incompressible flow, steady (simpleFoam) and transient (pimpleFoam); laminar, k-epsilon (standard, realizable, RNG), k-omega (standard, SST), Spalart-Allmaras, k-kl-omega transition; wall functions or resolved boundary layer; non-Newtonian fluids; tracers; velocity limiter; potential-flow start; small fluid list |
-| Boundaries | Velocity inlet, inlet by flow rate (follows the water level in free-surface flow), inflow hydrographs, pressure outlet, free outflow, outlet at a tailwater level (fixed or changing in time), wall roughness as Manning's n or a sand-grain height, wave maker, wave-absorbing outlet, open atmosphere, wall, moving wall, slip, symmetry / empty; sensible defaults from patch names and types |
-| Run | Serial or parallel (automatic decomposition and reconstruction); live residual plot; convergence target; drag and lift coefficients with a live plot and forces in newtons; probes; frontal-area estimate; graceful stop and continue; the final state is always saved; log; failed runs explained, with the change that repairs them |
-| Results | Built-in 3D view (mesh, slices, surface colouring, the water surface coloured by speed) with values under the cursor, quantities by name and unit, and a colour scale that can be fixed, fitted to the whole run and drawn in colour-blind-safe maps; y+, wall shear stress, vorticity and Q computed on demand; one click to ParaView |
-| Reports | A web page or PDF of the project: inputs, geometry and structure design values, mesh and checkMesh, boundaries, the run (time reached, Courant number, residuals), monitors, the 3D view and every plot, and checks against theory with a verdict for each (continuity, jumps against Bélanger, control sections against critical depth, the WES crest coefficient, USBR basin depth and length, uniform flow by Manning) |
+| Boundaries | Velocity inlet, inlet by flow rate (follows the water level in free-surface flow), inflow hydrographs, pressure outlet (in pascals, with the head beside it), free outflow, outlet at a tailwater level (fixed or changing in time), wall roughness as Manning's n or a sand-grain height, wave maker, wave-absorbing outlet, open atmosphere, wall, moving wall, slip, symmetry / empty; sensible defaults from patch names and types |
+| Run | Serial or parallel (automatic decomposition and reconstruction); live residual plot; convergence target; drag and lift coefficients with a live plot and forces in newtons; probes; frontal-area estimate; graceful stop and continue; the final state is always saved; the computer is kept from going to sleep by itself while a task runs; log; failed runs explained, with the change that repairs them |
+| Results | Built-in 3D view (mesh, slices, surface colouring, the water surface coloured by speed) with values under the cursor, quantities by name and unit, and a colour scale that can be fixed, fitted to the whole run and drawn in colour-blind-safe maps; y+, wall shear stress, vorticity and Q computed on demand; the saved times played and saved as an MP4 or GIF; one click to ParaView |
+| Reports | A web page or PDF of the project: inputs, geometry and structure design values, mesh and checkMesh, boundaries, the run (time reached, Courant number, residuals), monitors, the 3D view and every plot, and checks against theory with a verdict for each (continuity, jumps against Bélanger, control sections against critical depth, the WES crest coefficient, USBR basin depth and length and the energy taken out, a rating curve against the weir formula, the headwater of a culvert against inlet and outlet control, uniform flow by Manning) |
+| Trust and what-if | A mesh sensitivity study: the project run on coarser or finer meshes, with the observed order, the value on a mesh without end and an uncertainty for each key number, and a verdict in the report. Scenarios: variants of a project (gate openings, discharges, with and without baffles) with their key numbers, the settings that differ and their long sections side by side |
 
 Everything else a commercial front-end offers (heat transfer, free surface,
 rotating machinery, STEP import, …) is listed with its status in
@@ -95,7 +96,7 @@ rotating machinery, STEP import, …) is listed with its status in
 
 ## Tutorials
 
-Nineteen step-by-step tutorials, from installing to a river reach read from a survey, are in [docs/](docs/index.html) as a
+Twenty step-by-step tutorials, from installing to a river reach read from a survey, are in [docs/](docs/index.html) as a
 small website, online at **https://adilch.github.io/EasyFOAM/** (or open `docs/index.html` in a browser). Every click is numbered in a picture of the
 real program and every value is given.
 
@@ -110,7 +111,7 @@ real program and every value is given.
 | Ogee spillway crest from its design head | Stilling basin from the flow entering it (USBR Type III) |
 | Rating curve of a weir | Contact tank: water age and a tracer test |
 | Build a channel with a bend | A flood through a bend (hydrograph, rising tailwater, bed shear) |
-| A river reach from a survey | |
+| A river reach from a survey | Can I trust the numbers? A mesh study and scenarios |
 
 The site is made from the tutorial descriptions in `website/tutorials/`. The same description
 operates the real application to take the pictures and produces the page text, so the two cannot
@@ -155,7 +156,8 @@ uv pip install --python .venv/Scripts/python.exe -e ".[gui,dev]"
 ```
 
 (on Linux the interpreter is `.venv/bin/python`), or with plain pip:
-`pip install -e ".[gui]"`. Add the `cad` extra (`.[gui,cad]`) to import STEP and IGES files.
+`pip install -e ".[gui]"`. Add the `cad` extra (`.[gui,cad]`) to import STEP and IGES files, and the
+`movie` extra (`.[gui,movie]`) to save animations as MP4 (animated GIFs need nothing more).
 
 ## Use
 
@@ -188,6 +190,9 @@ easyfoam terrain reach dem.tif --angle 30 --cell 1 --water 99.3   # flow over a 
 easyfoam structure mycase ogee --station 2 --set design_head=0.12   # a spillway crest from its design head
 easyfoam structure mycase basin --set basin_type=4 --set froude=3.5   # a USBR stilling basin
 easyfoam report mycase -o mycase.pdf                       # a report, checked against theory (or .html)
+easyfoam mesh-study mycase                                 # the same run on two coarser meshes: does the mesh decide?
+easyfoam scenario mycase high-flow --set boundaries.inlet.flow_rate=0.08   # a variant of the project
+easyfoam compare mycase -o compared.html                   # the project and its scenarios side by side
 ```
 
 ## Checked against theory
@@ -199,6 +204,13 @@ per metre against the exact 3200 Pa.
 
 ![Pipe flow](docs/images/Pipe.png)
 
+### A mesh study against an exact answer
+
+Slow flow between two plates has an exact pressure fall (Poiseuille). The test suite runs it with 4, 8 and
+16 cells across the gap, where the fall comes out 11 %, 3 % and 0.8 % too small. From those three the mesh
+sensitivity study finds an order of 1.8, a value on a mesh without end within 0.4 % of the exact one, and
+an uncertainty for the finest mesh that covers what is still missing.
+
 ### Flow over a weir
 
 The weir example sends 0.05 m³/s over a 0.5 m wide, 0.25 m thick, 0.51 m high weir. After 20 s the flow is
@@ -206,7 +218,9 @@ steady: the discharge monitor shows 0.0499 m³/s leaving and the gauge in the re
 0.671 m, which is 0.161 m above the crest (one cell is 0.03 m high). The ideal broad-crested weir formula
 gives 0.151 m; a real square-edged weir has losses, which puts the simulated head a little above it, as
 expected. The example mesh is coarse (20,000 cells, about five cells over the head), so treat this as a
-plausibility check, not a calibration.
+plausibility check, not a calibration. A mesh sensitivity study of this example says the same in numbers:
+the reservoir level moves by half a percent from mesh to mesh, while the thin jet below the weir, less than
+a cell deep, depends on the mesh.
 
 The wave-flume example asks for 0.04 m waves with a 1.5 s period and measures 0.038 m and 0.037 m at its
 two gauges, with the mean level unchanged and no water piling up at the absorbing end.

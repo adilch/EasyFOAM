@@ -1,7 +1,8 @@
 """SVG icons, drawn in any colour and sharp on high-DPI screens.
 
 Most icons come from Lucide (ISC licence, see ``icons/LICENSE-lucide.txt``);
-``mesh``, the ``flow-*``, ``shape-*`` and ``structure-*`` icons and the ``easyfoam`` logo are EasyFOAM's own.
+``mesh``, the ``flow-*``, ``shape-*``, ``structure-*`` and ``result-*`` icons and the ``easyfoam`` logo are
+EasyFOAM's own.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ USED = (
     "structure-labyrinth", "structure-basin", "structure-culvert", "structure-fishway", "panel-fold-left",
     "panel-fold-right", "panel-fold-down", "panel-fold-up", "chevrons-left", "chevrons-right", "layout", "undo", "redo",
     "search", "moon", "a-large-small", "file-text", "mouse-pointer-click", "picture-in-picture-2", "layout-template",
+    "result-film", "result-compare", "result-scenario", "result-mesh-study",
 )  # fmt: skip
 
 

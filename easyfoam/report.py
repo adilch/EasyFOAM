@@ -270,7 +270,7 @@ def boundary_section(project: Project, case_dir: Path | None) -> Section:
         elif bc.kind == "waterLevelOutlet":
             details.append("level changes in time" if bc.level_series else f"water level {num(bc.level, 'm')}")
         elif bc.kind == "pressureOutlet":
-            details.append(f"p = {num(bc.pressure)}")
+            details.append(f"p = {num(bc.pressure, 'Pa')}")
         elif bc.kind == "waveInlet":
             details.append(f"waves {num(bc.wave_height, 'm')} high, period {num(bc.wave_period, 's')}, {bc.wave_model}")
         if bc.kind in ("wall", "movingWall"):
@@ -482,7 +482,9 @@ def hydraulic_checks(project: Project, long) -> list[Check]:
                 checks += _ogee_checks(st, long, sm)
             elif st.kind == "basin":
                 checks += _basin_checks(st, long, sm)
-        except (ValueError, KeyError, IndexError):
+            elif st.kind == "culvert":
+                checks += _culvert_checks(st, long, sm, project.boundaries.get(shape.name))
+        except (ValueError, KeyError, IndexError, ZeroDivisionError):
             continue
     if project.channel is not None:
         checks += _channel_checks(project, long)
@@ -529,6 +531,204 @@ def _basin_checks(st, long, sm) -> list[Check]:
                             f"0.9 y2 reached {num(length, 'm', 3)} from its start ({length / y2:.2g} y2)",
                             OK if length <= 1.05 * design["length"]
                             else LOOK if length <= 1.3 * design["length"] else FAIL))  # fmt: skip
+    if after.sum() >= 2:
+        checks += _basin_energy(st, long, y1, froude, y2, after)
+    return checks
+
+
+def _basin_energy(st, long, y1: float, froude: float, y2: float, after) -> list[Check]:
+    """The energy the basin takes out of the flow: the drop of the total head across it, against Bélanger.
+
+    The head is that of the flow field itself (p/ρg + z + u²/2g, weighted with the flow): in the roller of a jump
+    the water level and the mean velocity say little about the energy that is left.
+    """
+    from easyfoam import handbook as hb
+
+    before = (long.chainage <= st.station) & long.wet & np.isfinite(long.total_head)
+    entering = float(np.nanmedian(long.total_head[before])) if before.any() else long.value_at("total_head", st.station)
+    leaving = float(np.nanmean(long.total_head[after]))
+    lost, expected = entering - leaving, hb.jump_loss(y1, y2)
+    came_in = entering - st.bed  # above the floor of the basin
+    designed = hb.entering_energy(y1, froude)
+    if not (math.isfinite(lost) and came_in > 0 and expected > 0):
+        return []
+    return [Check("Energy taken out in the basin",
+                  f"{num(expected, 'm', 3)} = {expected / designed:.0%} of the {num(designed, 'm', 3)} entering "
+                  f"(Bélanger, Fr1 = {froude:.3g})",
+                  f"{num(lost, 'm', 3)} = {lost / came_in:.0%} of the {num(came_in, 'm', 3)} entering "
+                  f"({_percent(lost, expected)})",
+                  _verdict(lost, expected, 0.15, 0.30),
+                  "the drop of the total head of the flow from before the basin to the channel after it; a "
+                  "tailwater other than y2 changes it")]  # fmt: skip
+
+
+def _culvert_checks(st, long, sm, wall=None) -> list[Check]:
+    """The headwater of a culvert against FHWA HDS-5, and whether its inlet or its outlet decides it."""
+    from easyfoam import handbook as hb
+    from easyfoam.model import manning_from_ks, roughness_height
+
+    circular = sm.value(st, "circular") >= 0.5
+    span = sm.value(st, "span")
+    rise = span if circular else sm.value(st, "rise")
+    count, length = max(1, round(sm.value(st, "count"))), sm.value(st, "length")
+    road, invert = sm.value(st, "road"), sm.value(st, "invert")
+    if invert < 0:
+        if circular:
+            return []  # a pipe buried in the bed: its opening is no longer one the handbook has constants for
+        rise += invert  # a box buried in the bed: what is open above the bed
+    barrel = hb.Barrel(span, rise, circular)
+    floor, d = st.bed + max(invert, 0.0), barrel.height
+    x, x0, x1 = long.chainage, st.station, st.station + length
+    pool = (x < x0 - 2 * d) & (x > x0 - 5 * d) & long.wet
+    if pool.sum() < 2:
+        pool = (x < x0 - d) & long.wet
+    if pool.sum() < 1:
+        return []
+    discharge = float(np.nanmean(np.abs(long.discharge[pool])))
+    level = float(np.nanmean(long.water_level[pool]))
+    found = float(np.nanmean(long.energy_level[pool])) - floor
+    if discharge <= 0 or found <= 0:
+        return []
+    what = "Headwater of the culvert (FHWA HDS-5)"
+    if level > st.bed + road:
+        return [Check(what, f"below the road, {num(road, 'm', 3)} above the bed",
+                      f"{num(level - st.bed, 'm', 3)} above the bed: the road is overtopped", INFO,
+                      "water passes over the embankment as well: the formulas for the barrels alone do not apply")]  # fmt: skip
+    tail = (x > x1 + 2 * d) & (x < x1 + 5 * d) & long.wet
+    if tail.sum() < 2:
+        tail = (x > x1 + d) & long.wet
+    tailwater = max(0.0, float(np.nanmean(long.water_level[tail])) - floor) if tail.sum() else 0.0
+    n = hb.SMOOTH_N
+    if wall is not None and wall.roughness != "smooth":
+        n = wall.manning if wall.roughness == "manning" and wall.manning > 0 else manning_from_ks(roughness_height(wall))
+        n = n if n > 0 else hb.SMOOTH_N
+    need = hb.headwater(discharge / count, barrel, length, tailwater, n, g=long.g)
+    barrels = f"{count} {'pipe' if circular else 'box'} barrel{'s' * (count > 1)}"
+    size = f"{span:g} m" if circular else f"{span:g} × {rise:g} m"
+    note = (f"Q = {num(discharge, 'm³/s')} through {barrels} of {size}, {length:g} m long, square-edged in a headwall; "
+            f"tailwater {num(tailwater, 'm', 3)} above the invert; n = {n:.3g}; the headwater is the energy level "
+            f"{2 if pool.sum() >= 2 else 1} to 5 barrel heights upstream")  # fmt: skip
+    if need.close:
+        note += "; inlet and outlet control are within a tenth of each other: either may decide"
+    return [
+        Check(what, f"{num(need.depth, 'm', 3)} above the invert: {need.control} control (inlet control "
+              f"{num(need.inlet, 'm', 3)}, outlet control {num(need.outlet, 'm', 3)})",
+              f"{num(found, 'm', 3)} ({_percent(found, need.depth)}), HW/D = {found / d:.2f}",
+              _verdict(found, need.depth, 0.10, 0.20), note),
+        Check("What decides the headwater of the culvert", f"{need.control} control"
+              + (" (the other is close)" if need.close else ""),
+              ("the inlet is submerged" if found > 1.2 * d else "the inlet is not submerged")
+              + f": HW/D = {found / d:.2f}, Q/(A·D^0.5) = {need.intensity / hb.KU:.3g} m^0.5/s", INFO,
+              "under inlet control a better inlet edge lowers the headwater; under outlet control a larger, "
+              "smoother or shorter barrel, or a lower tailwater, does" if need.control == "inlet" else
+              "under outlet control a larger, smoother or shorter barrel, or a lower tailwater, lowers the headwater; "
+              "a better inlet edge alone does not"),
+    ]  # fmt: skip
+
+
+def _weir_body(project: Project, case_dir: Path | None, crest: float):
+    """The weir a rating curve belongs to: ("ogee", P, Hd), ("box", P, L) or None if EasyFOAM does not know its crest."""
+    from easyfoam import geometry
+    from easyfoam import structures as sm
+
+    for shape in project.shapes:
+        st = shape.structure
+        if st is not None and st.kind in ("ogee", "stepped"):
+            height = sm.value(st, "height")
+            if st.kind == "stepped":  # its height is measured from the foot of the chute: the pool is what counts
+                height = crest - project.mesh.base.min[2]
+            return "ogee", height, sm.value(st, "design_head")
+    base, best = project.mesh.base, None
+    for shape in project.shapes:
+        if shape.role != "wall" or shape.structure is not None:
+            continue
+        try:
+            lo, hi = geometry.shape_bounds(shape, case_dir)
+        except (OSError, ValueError):
+            continue
+        if hi[2] < base.max[2] and lo[0] < base.max[0] and hi[0] > base.min[0] and (best is None or hi[2] > best[2][2]):
+            best = (shape, lo, hi)
+    if best is None or best[0].kind != "box":
+        return None
+    _shape, lo, hi = best
+    if lo[2] > base.min[2] + 1e-6 * max(1.0, abs(hi[2])):
+        return None  # open below: a gate, not a weir
+    return "box", crest - base.min[2], float(hi[0] - lo[0])
+
+
+def rating_checks(project: Project, case_dir: Path | None, rating) -> list[Check]:
+    """Each discharge of a rating-curve run against the weir formula that fits the crest."""
+    from easyfoam import handbook as hb
+    from easyfoam import hydraulics as hy
+    from easyfoam import structures as sm
+
+    if not rating:
+        return []
+    try:
+        crest, g = hy.crest_level(project, case_dir), hy.gravity(project)
+        body = _weir_body(project, case_dir, crest)
+    except (ValueError, OSError):
+        return []
+    base = project.mesh.base
+    width = base.max[1] - base.min[1]
+    if body is None or width <= 0 or body[1] <= 0:
+        return []
+    kind, height, third = body
+    checks: list[Check] = []
+    for point in rating:
+        if not (point.head > 0 and point.discharge > 0):
+            continue
+        total = point.head + hb.velocity_head(point.discharge, width, point.head + height, g)
+        c_total = point.discharge / (width * total**1.5)
+        what = f"Weir coefficient at Q = {num(point.discharge, 'm³/s')}"
+        notes = []
+        if kind == "ogee":
+            ratio = total / third
+            expected = hb.ogee_c(total, third, sm.WES_C * math.sqrt(g / G))
+            usable = hb.OGEE_RANGE[0] <= ratio <= hb.OGEE_RANGE[1] and height / third >= 1.33
+            theory = f"C = {expected:.3g} = {sm.WES_C:g}·(H/Hd)^{hb.OGEE_POWER:g} for H/Hd = {ratio:.2f} (ogee crest)"
+            found = f"C = {c_total:.3g} at H = {num(total, 'm', 3)} ({_percent(c_total, expected)})"
+            verdict = _verdict(c_total, expected, 0.05, 0.10) if usable else INFO
+            notes.append("H is the total head: the level at the gauge above the crest plus the velocity head there")
+            if height / third < 1.33:
+                notes.append("a low crest (P/Hd below 1.33) passes less than this")
+            elif not usable:
+                notes.append(f"the formula is used for H/Hd from {hb.OGEE_RANGE[0]:g} to {hb.OGEE_RANGE[1]:g}")
+        else:
+            acts = hb.crest_kind(point.head, third)
+            thin = hb.weir_c(hb.thin_plate_cd(point.head, height), g)
+            ideal = hb.broad_crest_c(g)
+            if acts == "sharp":
+                usable = point.head / height <= hb.THIN_PLATE_MOST
+                theory = (f"C = {thin:.3g}: Cd = 0.602 + 0.075 h/P = {hb.thin_plate_cd(point.head, height):.3g} "
+                          f"(thin plate, Kindsvater and Carter)")  # fmt: skip
+                found = f"C = {point.coefficient:.3g} at h = {num(point.head, 'm', 3)} ({_percent(point.coefficient, thin)})"
+                verdict = _verdict(point.coefficient, thin, 0.05, 0.10) if usable else INFO
+                notes.append(f"h/L = {point.head / third:.3g}: the nappe springs clear of the crest; it must have air "
+                             "below it, or it clings to the weir and passes more")  # fmt: skip
+                if not usable:
+                    notes.append(f"the formula was measured up to h/P = {hb.THIN_PLATE_MOST:g}")
+            elif acts == "broad":
+                low, high = (share * ideal for share in hb.BROAD_SHARE)
+                theory = (f"C = {low:.3g} to {high:.3g}: critical flow on the crest gives {ideal:.4g}, square edges "
+                          f"about {hb.BROAD_SQUARE * ideal:.3g} (broad crest)")  # fmt: skip
+                found = f"C = {c_total:.3g} at H = {num(total, 'm', 3)} ({c_total / ideal:.0%} of {ideal:.4g})"
+                share = c_total / ideal
+                verdict = OK if hb.BROAD_SHARE[0] <= share <= hb.BROAD_SHARE[1] else LOOK if 0.72 <= share <= 1.05 else FAIL
+                notes.append(f"H/L = {total / third:.3g}; H is the total head: the level at the gauge above the crest "
+                             "plus the velocity head there")  # fmt: skip
+            else:
+                square = hb.BROAD_SQUARE * ideal
+                theory = (f"between C = {square:.3g} (broad crest) and {thin:.3g} (thin plate)" if acts == "short"
+                          else f"below C = {square:.3g}: friction along the crest counts")  # fmt: skip
+                found = f"C = {point.coefficient:.3g} at h = {num(point.head, 'm', 3)}"
+                verdict = INFO
+                notes.append(f"h/L = {point.head / third:.3g}: " + ("a short crest, neither broad nor sharp"
+                                                                    if acts == "short" else "a long crest"))  # fmt: skip
+        if not point.steady:
+            verdict = LOOK if verdict in (OK, FAIL) else verdict
+            notes.append("the level was still changing at the end of this discharge: hold each discharge longer")
+        checks.append(Check(what, theory, found, verdict, "; ".join(notes)))
     return checks
 
 
@@ -598,7 +798,14 @@ def build(project: Project, case_dir: Path | None, runtime: str = "", figures: S
     results.figures += list(figures)
     sections = [setup_section(project), geometry_section(project, case_dir), mesh_section(project, case_dir),
                 boundary_section(project, case_dir), run_section(project, parser), results]  # fmt: skip
-    checks = run_checks(project, parser, case_dir) + continuity_checks(project, case_dir, long) + hydraulic_checks(project, long)
+    checks = (run_checks(project, parser, case_dir) + continuity_checks(project, case_dir, long)
+              + hydraulic_checks(project, long) + rating_checks(project, case_dir, rating))  # fmt: skip
+    from easyfoam import meshstudy
+
+    study = meshstudy.load(case_dir)
+    if study is not None and len(study.levels) >= 2:  # the same project on other meshes: how far the mesh decides
+        sections.append(meshstudy.report_section(study, project))
+        checks += meshstudy.report_checks(study, project)
     return Report(f"{project.name}: simulation report", facts, sections, checks)
 
 

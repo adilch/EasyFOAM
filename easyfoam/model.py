@@ -17,7 +17,8 @@ from pathlib import Path
 from easyfoam import __version__
 
 PROJECT_FILE = "easyfoam.json"
-FORMAT_VERSION = 1
+#: 2: the pressure at a boundary is in pascals in every kind of flow (1: divided by the density in runs with one fluid)
+FORMAT_VERSION = 2
 
 
 class ProjectFileError(ValueError):
@@ -170,7 +171,7 @@ class Physics:
 class Boundary:
     kind: str = "wall"  # velocityInlet | pressureOutlet | wall | movingWall | slip | constraint
     velocity: list[float] = _vec(0, 0, 0)
-    pressure: float = 0.0  # kinematic gauge pressure p/rho, m2/s2 (pascals in free-surface flow)
+    pressure: float = 0.0  # Pa, above the pressure of the surroundings (gauge)
     flow_rate: float = 0.0  # m3/s, for a flow-rate inlet
     water_fraction: float = 1.0  # free-surface flow: share of water in a velocity inlet (0 = air)
     level: float = 0.0  # m, tailwater height for a water-level outlet (measured against gravity)
@@ -398,7 +399,7 @@ class Project:
     @classmethod
     def from_dict(cls, data: dict) -> Project:
         try:
-            return _build(cls, data)
+            return _build(cls, brought_up_to_date(data))
         except (TypeError, AttributeError, KeyError) as exc:  # a list where a name belongs, and the like
             raise ProjectFileError(f"its settings are not laid out as EasyFOAM writes them ({exc})") from exc
 
@@ -431,6 +432,35 @@ def default_boundary(patch: str, patch_type: str) -> Boundary:
 
 
 # --- the file itself ---------------------------------------------------------------
+
+
+def brought_up_to_date(data: dict) -> dict:
+    """The settings of a project written by an older EasyFOAM, as this one reads them (the data is not changed).
+
+    Format 1 kept the pressure at a boundary divided by the density in runs with one fluid (p/ρ, m²/s²), as
+    OpenFOAM computes it; from format 2 on it is in pascals whatever the flow.
+    """
+    try:
+        written = int(data.get("format_version", 1))
+    except (TypeError, ValueError):
+        written = 1
+    if written >= FORMAT_VERSION:
+        return data
+    data = {**data, "format_version": FORMAT_VERSION}
+    physics = data.get("physics") if isinstance(data.get("physics"), dict) else {}
+    boundaries = data.get("boundaries")
+    from easyfoam.solvers import SOLVERS
+
+    spec = SOLVERS.get(str(physics.get("solver", Physics.solver)))
+    one_fluid = spec is None or not spec.multiphase
+    if one_fluid and isinstance(boundaries, dict):
+        rho = float(physics.get("rho", Physics.rho))
+        data["boundaries"] = {
+            name: {**bc, "pressure": float(bc["pressure"]) * rho}
+            if isinstance(bc, dict) and isinstance(bc.get("pressure"), (int, float)) else bc
+            for name, bc in boundaries.items()
+        }  # fmt: skip
+    return data
 
 
 def read_project_file(case_dir: Path) -> dict:

@@ -18,6 +18,7 @@ from website.tutorials import (
     sphere,
     spillway,
     tank,
+    trust,
     waves,
     weir,
 )
@@ -42,4 +43,5 @@ ALL = [
     channel.TUTORIAL,
     flood.TUTORIAL,
     reach.TUTORIAL,
+    trust.TUTORIAL,
 ]

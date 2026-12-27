@@ -655,6 +655,10 @@ class Viewer(QWidget):
     def screenshot(self):
         return self.plotter.screenshot(return_img=True)
 
+    def frame(self, scale: int = 1):
+        """The view as a picture for an animation; ``scale`` 2 gives twice as many pixels each way."""
+        return self.plotter.screenshot(return_img=True, scale=int(scale) if scale > 1 else None)
+
     # -- scenes
     def _add_handles(self, shape: Shape, target) -> None:
         """Handles to move and resize a shape with the mouse; ``target`` receives the new values."""

@@ -53,6 +53,7 @@ class FloatEdit(QLineEdit):
         self._digits = digits  # significant digits shown: survey coordinates need more than the usual six
         self._unit = unit  # None: read from the form label when first needed
         self._check = check
+        self._other: Callable[[str], tuple[float, str] | None] | None = None
         self.problem = ""  # why the text in the box cannot be used, if it cannot
         self.setMinimumWidth(60)
         self._show()
@@ -81,6 +82,11 @@ class FloatEdit(QLineEdit):
             widget = parent
         return ""
 
+    def set_other_reading(self, reader: Callable[[str], tuple[float, str] | None] | None) -> None:
+        """A second way to read what is typed when it is not in the field's unit (a head in a pressure field):
+        the text -> the value in the field's unit and a note on the change, or None if it cannot read it either."""
+        self._other = reader
+
     def set_check(self, check: Check | None) -> None:
         """What a value must satisfy to be taken, as a function that says what is wrong with it."""
         self._check = check
@@ -94,8 +100,11 @@ class FloatEdit(QLineEdit):
         try:
             new, note = parse_quantity(text, self.unit())
         except ValueError as exc:
-            self._fail(str(exc))
-            return
+            other = self._other(text) if self._other else None
+            if other is None:
+                self._fail(str(exc))
+                return
+            new, note = other
         wrong = self._check(new) if self._check else None
         if wrong:
             self._fail(f"{new:g}: {wrong}")

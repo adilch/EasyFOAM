@@ -21,6 +21,8 @@ WORK = ROOT / "runs" / "tutorials"
 MARK_COLOUR = "#e8590c"
 RADIUS = 12  # of a numbered marker, in window units
 COVER_SIZE = (960, 600)
+WINDOW = (1520, 900)  # the size of the window in every picture
+PATIENCE = float(os.environ.get("EASYFOAM_SHOTS_WAIT", 3 * 3600))  # seconds a task may take: a busy computer is slow
 QUALITY = 84
 
 
@@ -58,7 +60,7 @@ class Driver:
             self.w.runtime = found[0]
             self.w._fill_runtime_menu()
             self.w._show_runtime()
-        self.w.resize(1520, 900)
+        self.w.resize(*WINDOW)
         self.w.show()
         self.dialog = None
         self.settle(1.0)
@@ -189,6 +191,74 @@ class Driver:
         getattr(self.w.boundary_panel, f"set_{attribute}")(values)
         self.settle(0.4)
 
+    def open_study(self) -> None:
+        """Open the mesh sensitivity dialog (without blocking), so that it can be pictured."""
+        self.close_dialog()
+        self.dialog = self.w.mesh_study(show=False)
+        self.dialog.setModal(False)
+        self.dialog.show()
+        self.settle(0.6)
+
+    def run_study(self) -> None:
+        """Press "Run the study" and wait until its meshes have been made and run."""
+        self.dialog.run_button.click()
+        self.wait()
+        self.settle(0.6)
+
+    def table_row(self, table, text: str) -> int:
+        """The row of a table whose first cell starts with ``text``."""
+        for row in range(table.rowCount()):
+            if table.item(row, 0) is not None and table.item(row, 0).text().startswith(text):
+                return row
+        raise ValueError(f"no row {text!r}")
+
+    def open_new_scenario(self, name: str) -> None:
+        """Open the dialog of File > New scenario (without blocking), with a name typed in."""
+        from easyfoam import scenarios as sc
+        from easyfoam.gui.scenarios import NewScenarioDialog
+
+        self.close_dialog()
+        taken = [s.name for s in sc.list_scenarios(self.w.case_dir)]
+        self.dialog = NewScenarioDialog(taken, bool(self.w.mesh_patches()), self.w)
+        self.dialog.setModal(False)
+        self.dialog.name.setText(name)
+        self.dialog.show()
+        self.settle(0.5)
+
+    def make_scenario(self) -> None:
+        """Press "Make the scenario": the window carries on in it."""
+        name, with_mesh = self.dialog.name.text(), self.dialog.with_mesh.isChecked()
+        self.close_dialog()
+        if self.w.new_scenario(name, with_mesh) is None:
+            raise RuntimeError("the scenario was not made")
+        self.settle(0.8)
+
+    def open_compare(self) -> None:
+        """Open File > Compare scenarios (without blocking), so that it can be pictured."""
+        self.close_dialog()
+        self.dialog = self.w.compare_scenarios(show=False)
+        if self.dialog is None:
+            raise RuntimeError("there is nothing to compare")
+        self.dialog.setModal(False)
+        self.dialog.show()
+        self.settle(0.8)
+
+    def open_animation(self) -> None:
+        """Open the dialog of Save animation (without blocking), as the window fills it in."""
+        from easyfoam.geometry import safe_name
+        from easyfoam.gui.animation import AnimationDialog
+
+        self.close_dialog()
+        panel = self.w.results_panel
+        times = [t for t in panel.saved_times() if t is not None]
+        shown = panel.quantity()
+        stem = f"{self.w.project.name}-{safe_name(shown.name.lower()) if shown else 'mesh'}"
+        self.dialog = AnimationDialog(times, Path(stem), lambda t: panel.time.itemText(panel.time.findData(t)),
+                                      panel.colours.range() is not None, self.w)  # fmt: skip
+        self.dialog.setModal(False)
+        self.dialog.show()
+        self.settle(0.5)
+
     def close_dialog(self) -> None:
         if self.dialog is not None:
             self.dialog.close()
@@ -248,8 +318,8 @@ class Driver:
             self._pump()
         self.settle(0.5)
 
-    def wait(self, timeout: float = 3600.0) -> None:
-        deadline = time.time() + timeout
+    def wait(self, timeout: float | None = None) -> None:
+        deadline = time.time() + (PATIENCE if timeout is None else timeout)
         while self.w.thread is not None:
             self._pump()
             if time.time() > deadline:
@@ -407,6 +477,10 @@ class Driver:
             step.before(self)
         if not step.screen:
             return
+        if self.w.isMaximized() or self.w.isMinimized() or (self.w.width(), self.w.height()) != WINDOW:
+            self.w.showNormal()  # somebody maximised or resized the window while the tutorial ran
+            self.w.resize(*WINDOW)
+            self.settle(0.8)
         if step.screen == "Welcome":
             if self.w.project is not None:
                 self.w.close_project()

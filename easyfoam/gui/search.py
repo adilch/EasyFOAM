@@ -127,6 +127,23 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
     "restore": ("earlier versions",),
     "recover": ("earlier versions",),
     "duplicate": ("save a copy",),
+    "video": ("animation",),
+    "movie": ("animation",),
+    "film": ("animation",),
+    "gif": ("animation",),
+    "mp4": ("animation",),
+    "animate": ("animation", "play"),
+    "gci": ("mesh sensitivity",),
+    "independence": ("mesh sensitivity",),
+    "independent": ("mesh sensitivity",),
+    "richardson": ("mesh sensitivity",),
+    "uncertainty": ("mesh sensitivity",),
+    "trust": ("mesh sensitivity",),
+    "variant": ("scenario",),
+    "alternative": ("scenario",),
+    "parametric": ("scenario",),
+    "versus": ("compare",),
+    "difference": ("compare",),
 }
 
 STEP_HINTS = {  # what each step is for, so that a search for the task finds the step
@@ -135,7 +152,7 @@ STEP_HINTS = {  # what each step is for, so that a search for the task finds the
     "Physics": "flow type turbulence fluid water air gravity tracers",
     "Boundaries": "inlet outlet wall roughness conditions",
     "Run": "end time time step solver cores probes forces",
-    "Results": "slice velocity pressure long section hydraulic results",
+    "Results": "slice velocity pressure long section hydraulic results animation compare scenarios mesh sensitivity",
 }
 
 

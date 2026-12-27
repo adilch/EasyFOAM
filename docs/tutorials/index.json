@@ -292,5 +292,19 @@
    "Run": 6,
    "Results": 7
   }
+ },
+ {
+  "slug": "trust",
+  "title": "Can I trust the numbers? A mesh study and scenarios",
+  "topics": [
+   "Free surface",
+   "Mesh",
+   "Checked against theory"
+  ],
+  "steps": {
+   "Run": 3,
+   "Results": 4,
+   "Boundaries": 9
+  }
  }
 ]

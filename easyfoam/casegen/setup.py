@@ -104,8 +104,8 @@ def _entry(field: str, patch: Patch, bc: Boundary, project: Project, internal: d
     if field == "p":
         if bc.kind == "atmosphere":
             return {"type": "totalPressure", "p0": "uniform 0"}
-        if bc.kind in OUTLET_LIKE:
-            return {"type": "fixedValue", "value": f"uniform {float(bc.pressure)!r}"}
+        if bc.kind in OUTLET_LIKE:  # set in pascals; the solver works with the pressure divided by the density
+            return {"type": "fixedValue", "value": f"uniform {float(bc.pressure) / float(project.physics.rho)!r}"}
         return {"type": "zeroGradient"}
 
     # turbulence fields
@@ -296,6 +296,9 @@ def _functions(project: Project, patches: Sequence[Patch]) -> dict:
             "fields": ["p_rgh", "U", freesurface.WATER] if multiphase else ["p", "U"],
             "probeLocations": [list(point) for point in project.probes],
         }
+        if not multiphase:
+            # the value at the point itself, not that of the cell it lies in: it does not shift with the mesh
+            functions["probes"]["interpolationScheme"] = "cellPoint"
         if multiphase:
             # the same points also report the water level above the bed
             functions["waterLevel"] = {

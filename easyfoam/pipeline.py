@@ -21,7 +21,7 @@ from easyfoam import casegen
 from easyfoam.foam.boundaryfile import read_boundary
 from easyfoam.foam.logparser import LogParser
 from easyfoam.model import Project
-from easyfoam.runtime import MARK, Runtime, Step, detect_runtimes, stream_process, write_script
+from easyfoam.runtime import MARK, Runtime, Step, detect_runtimes, keep_awake, stream_process, write_script
 
 LineSink = Callable[[str], None]
 TAIL_LINES = 300
@@ -111,9 +111,13 @@ class Job:
 
     def run(self) -> JobResult:
         script = write_script(self.case_dir, self.name, self.runtime, self.steps)
-        code = stream_process(
-            self.runtime.argv(script.resolve()), self.tracker.feed, self._stop, self._kill_session
-        )
+        keep_awake(True)  # left alone, the computer would go to sleep in the middle of a long run
+        try:
+            code = stream_process(
+                self.runtime.argv(script.resolve()), self.tracker.feed, self._stop, self._kill_session
+            )
+        finally:
+            keep_awake(False)
         stopped = self._stop.is_set()
         ok = code == 0 and self.tracker.done and not stopped
         return JobResult(ok, code, self.tracker.failed_step, stopped, self.tracker.parser, list(self.tracker.tail))

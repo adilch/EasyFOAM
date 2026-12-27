@@ -83,6 +83,15 @@ def test_execution_time_and_end_marker():
     assert p.error is None
 
 
+def test_the_time_on_the_clock_is_read_beside_the_computer_time():
+    p = LogParser()
+    p.feed("ExecutionTime = 149.9 s  ClockTime = 489 s")
+    assert (p.execution_time, p.clock_time) == (149.9, 489.0)
+    p = LogParser()
+    p.feed("ExecutionTime = 3.5 s")
+    assert (p.execution_time, p.clock_time) == (3.5, None)
+
+
 def test_continuity_errors_are_recorded_per_time_step():
     p = feed_all(STEADY)
     assert p.continuity == [(1.0, 1.19733, 0.179883)]

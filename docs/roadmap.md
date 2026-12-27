@@ -249,7 +249,7 @@ Open items:
 - A project with settings of a newer EasyFOAM opens to look at only: saving it would lose them.
 - Opening another project saves the one open first, and waits for a running task.
 
-## v0.15 - says what is wrong, and what you see (this version)
+## v0.15 - says what is wrong, and what you see (done)
 
 - **Failed runs explained** in plain words, with the settings that repair them and a button that
   applies them and runs again: runs that blow up, a point outside the mesh, a mesh on the wrong side of
@@ -267,11 +267,46 @@ Open items:
   Geometry step wider than its panel.
 - All pictures of the window in the tutorials and the README taken again.
 
+## v0.16 - can the numbers be trusted, and what if (this version)
+
+- **Mesh sensitivity study.** The project is meshed and run again on two coarser or finer meshes (or
+  one), each 1.3 to 2 times the cells in every direction, and the key numbers are set side by side:
+  discharge, water levels and depths, heads, pressures, force coefficients. With three meshes each
+  number gets the order it is seen to converge with, its value on a mesh without end (Richardson
+  extrapolation) and the uncertainty of this mesh's value (grid convergence index, Celik et al. 2008),
+  with a verdict: mesh-independent below 2 %, look at it below 5 %, depends on the mesh above. Numbers
+  that go up and down or drift apart are said to. Time steps follow the cell size, a steady run gets
+  more iterations on a finer mesh, and a mesh run before with the same settings is kept. The study is
+  a section and a check of the report. From the Results step, *Simulation > Mesh sensitivity…* and
+  `easyfoam mesh-study`.
+- **Scenarios.** Variants of a project (two gate openings, with and without baffles, three
+  discharges) kept in its folder, each a project of its own that takes the mesh along. *Compare
+  scenarios…* sets their key numbers side by side with the change in percent, says in words which
+  settings differ, and draws their long sections over each other; the table is saved as CSV and the
+  whole comparison as a report. `easyfoam scenario` and `easyfoam compare`, which also compares any
+  projects named.
+- **Animations.** Play the saved times in the 3D view, and save what it shows as an MP4 or an
+  animated GIF, with the time written in.
+- **Pressure in pascals, or as a head.** The pressure at a boundary is typed in Pa in every kind of
+  flow, with its head in metres of the fluid beside it. Projects of earlier versions are converted
+  when they are opened.
+- **More checks in reports:** each point of a rating curve against the weir formula of its crest
+  (thin plate, broad crest or ogee); the energy taken out in a stilling basin against Bélanger; the
+  headwater of a culvert against inlet and outlet control (FHWA HDS-5), saying which of the two
+  decides.
+- **A computer left alone stays awake while a task runs.** Meshing and running ask Windows not to go
+  into standby by itself, so an overnight run or a mesh study is not stopped half way by the idle
+  time. The display may still turn off; closing the lid or choosing Sleep still sleeps.
+- A probe in single-fluid flow now reads the value at its point, not that of the cell around it, so
+  it does not shift when the mesh changes.
+
 Open items:
 
 - Runs that carry on when the window closes; checks of disk space and memory before a run; tests on
-  GitHub at every push.
-- The pressure at a boundary is still entered as p/ρ in single-fluid flow.
+  GitHub at every push; an installer.
+- A study steps the mesh as a whole: refinement levels at surfaces stay as they are, so near walls
+  the cells shrink with the base mesh only.
+- Scenarios are made one at a time: no sweep over a range of a setting yet.
 
 ## Next for hydraulics
 

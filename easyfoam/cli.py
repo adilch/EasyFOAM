@@ -370,6 +370,117 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_mesh_study(args) -> int:
+    from easyfoam import meshstudy as ms
+
+    case = Path(args.case)
+    project = _load(case)
+    if args.show:
+        study = ms.load(case)
+        if study is None:
+            raise CliError(f"{case} has no mesh study yet: run 'easyfoam mesh-study {case}'")
+    else:
+        runtime = runtime_for(project)
+        print(f"[easyfoam] using {runtime.label}")
+        for level in ms.plan(project, args.plan, args.ratio):
+            print(f"[easyfoam] {level.name}: {level.refinement:.3g} times the cells in each direction, about "
+                  f"{ms.work(project, level):.2g} times the computer time of the project's run")  # fmt: skip
+        try:
+            study = ms.run(case, project, runtime, args.plan, args.ratio, args.average,
+                           on_line=print if args.verbose else None,
+                           on_stage=lambda text: print(f"[easyfoam] --- {text} ---", flush=True))  # fmt: skip
+        except KeyboardInterrupt:
+            print("[easyfoam] stopped")
+            return 130
+    changed = ms.changed_since(study, project)
+    if changed:
+        print(f"warning: the set-up has changed since the study was made ({len(changed)} settings): it is of the "
+              "earlier set-up", file=sys.stderr)  # fmt: skip
+    table = [study.header(), *study.table()]
+    widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    for row in table:
+        print("  " + "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths))))
+    for row in study.rows:
+        if row.note and row.behaviour != "one mesh":
+            print(f"  ({row.label}: {row.note})")
+    print(study.summary())
+    if args.csv:
+        print(f"Wrote {study.write_csv(Path(args.csv))}")
+    return 0 if study.verdict != ms.FAIL else 1
+
+
+def cmd_scenario(args) -> int:
+    from easyfoam import scenarios as sc
+
+    case = Path(args.case)
+    project = _load(case)
+    if not args.name:
+        if args.set:
+            raise CliError("name the new scenario that the changes are for")
+        for scenario in sc.list_scenarios(case):
+            state = "results" if scenario.has_results else "meshed" if scenario.has_mesh else "not meshed yet"
+            here = "  (this one)" if scenario.path.resolve() == case.resolve() else ""
+            print(f"  {scenario.name:<24} {state:<16} {scenario.path}{here}")
+        return 0
+    for change in args.set:
+        key, sep, value = change.partition("=")
+        if not sep:
+            raise CliError(f"write a change as setting=value, not '{change}'")
+        project = sc.set_value(project, key.strip(), value.strip())
+    path = sc.create(case, args.name, project, with_mesh=not args.without_mesh)
+    made = sc.Scenario(path.name, path)
+    print(f"Created scenario '{path.name}' in {path}" + (" (with the mesh)" if made.has_mesh else ""))
+    for d in sc.differences(_load(case), Project.load(path)):
+        print(f"  {d.what}: {d.first} -> {d.second}")
+    return 0
+
+
+def cmd_compare(args) -> int:
+    from easyfoam import report
+    from easyfoam import scenarios as sc
+
+    paths = [Path(c) for c in args.cases]
+    for path in paths:
+        _load(path)
+    if len(paths) == 1:
+        chosen = [(s.name, s.path) for s in sc.list_scenarios(paths[0])]
+        if len(chosen) < 2:
+            raise CliError(f"{paths[0]} has no scenarios yet: make one with 'easyfoam scenario', or name the "
+                           "projects to compare")  # fmt: skip
+    else:
+        names = [p.resolve().name for p in paths]
+        chosen = [(name if names.count(name) == 1 else str(path), path) for name, path in zip(names, paths)]
+    cases = [sc.read_case(path, name, args.average) for name, path in chosen]
+    compared = sc.compare(cases)
+    for case in cases:
+        if case.note:
+            print(f"({case.name}: {case.note})")
+    for d_case in cases[1:]:
+        found = sc.differences(cases[0].project, d_case.project)
+        print(f"{d_case.name} against {cases[0].name}: {len(found)} setting(s) differ")
+        for d in found[:12]:
+            print(f"  {d.what}: {d.first} -> {d.second}")
+        if len(found) > 12:
+            print(f"  ... and {len(found) - 12} more (all are in the report)")
+    table = [compared.header(), *compared.table()]
+    widths = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    for row in table:
+        print("  " + "  ".join(cell.ljust(w) if i == 0 else cell.rjust(w) for i, (cell, w) in enumerate(zip(row, widths))))
+    if args.csv:
+        print(f"Wrote {compared.write_csv(Path(args.csv))}")
+    if args.output:
+        out = Path(args.output)
+        if out.suffix.lower() == ".pdf":
+            try:
+                from PySide6.QtGui import QGuiApplication
+            except ImportError as exc:
+                raise CliError("a PDF needs PySide6 (pip install easyfoam[gui]); write an .html report instead") from exc
+            app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841 - the PDF writer needs it
+        report.write(sc.comparison_report(cases), out)
+        print(f"Wrote {out}")
+    return 0
+
+
 def cmd_gui(args) -> int:
     from easyfoam.gui.app import main as gui_main
 
@@ -489,6 +600,45 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", help="file to write: .html (default) or .pdf")
     p.add_argument("--average", type=int, default=4, help="saved times the long section is averaged over (default 4)")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("mesh-study", help="run the project on coarser or finer meshes: do its key numbers depend "
+                       "on the mesh?",
+                       description="The project itself must have been run. The other meshes are made, meshed and run "
+                       "in <case>/.easyfoam/mesh-study; the result is kept there and goes into the report. Ends "
+                       "with 1 if a key number depends on the mesh.")  # fmt: skip
+    p.add_argument("case")
+    p.add_argument("--plan", choices=["coarser", "both", "finer", "one"], default="coarser",
+                   help="the meshes beside the project's own: two coarser (default), one coarser and one finer, two "
+                   "finer, or one coarser")  # fmt: skip
+    p.add_argument("--ratio", type=float, default=1.5,
+                   help="cells in each direction from one mesh to the next finer (1.3 to 2, default 1.5)")  # fmt: skip
+    p.add_argument("--average", type=int, default=4, help="saved times the long section is averaged over (default 4)")
+    p.add_argument("--csv", help="the table as a CSV file")
+    p.add_argument("--show", action="store_true", help="show the study that was made before; run nothing")
+    p.add_argument("--verbose", action="store_true", help="print what OpenFOAM prints")
+    p.set_defaults(func=cmd_mesh_study)
+
+    p = sub.add_parser("scenario", help="list the scenarios of a project, or make one: a variant kept beside it",
+                       description="Without a name: the scenarios there are. With one: a new scenario with the set-up "
+                       "of the project (and its mesh), changed as --set says. It is a project of its own in "
+                       "<case>/scenarios/<name>: mesh and run it like any other.")  # fmt: skip
+    p.add_argument("case")
+    p.add_argument("name", nargs="?", help="name of the scenario to make")
+    p.add_argument("--set", action="append", default=[], metavar="SETTING=VALUE",
+                   help="a setting that differs, by its path in the project file, for example "
+                   "boundaries.inlet.flow_rate=0.08 or shapes.gate.min.2=0.15 (repeat)")  # fmt: skip
+    p.add_argument("--without-mesh", action="store_true",
+                   help="leave the mesh behind (for a scenario that changes the geometry or the mesh)")  # fmt: skip
+    p.set_defaults(func=cmd_scenario)
+
+    p = sub.add_parser("compare", help="set the results of scenarios, or of any projects, side by side",
+                       description="One project: its scenarios. Several: those projects. The first is what the "
+                       "others are compared with.")  # fmt: skip
+    p.add_argument("cases", nargs="+", metavar="case")
+    p.add_argument("-o", "--output", help="a report to write: .html or .pdf")
+    p.add_argument("--csv", help="the table of key numbers as a CSV file")
+    p.add_argument("--average", type=int, default=4, help="saved times the long section is averaged over (default 4)")
+    p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("gui", help="open the desktop application")
     p.add_argument("case", nargs="?")

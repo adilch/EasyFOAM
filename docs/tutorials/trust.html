@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can I trust the numbers? A mesh study and scenarios — EasyFOAM tutorials</title>
+<meta name="description" content="Run the weir on two coarser meshes to see which results depend on the mesh, then keep a second discharge as a scenario and set the two side by side.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../index.html"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14"/><circle cx="25" cy="32" r="8"/><path d="M8 15h14c11 0 13 7 23 7h11M8 49h14c11 0 13-7 23-7h11M41 32h15"/></svg><span>EasyFOAM</span><span class="brand-sub">tutorials</span></a>
+  <nav>
+    <a href="../index.html">All tutorials</a>
+    <a href="../tutorials/getting-started.html">Install</a>
+  </nav>
+</header>
+<div class="layout">
+<aside class="contents">
+  <a class="back" href="../index.html">← All tutorials</a>
+  <p class="contents-title">Steps</p>
+  <ol>
+<li><a href="#step-1">Open the example</a></li>
+<li><a href="#step-2">Name the project</a></li>
+<li><a href="#step-3">Mesh and run the weir</a></li>
+<li><a href="#step-4">Ask whether the mesh decides</a></li>
+<li><a href="#step-5">Choose the other meshes</a></li>
+<li><a href="#step-6">Read the table</a></li>
+<li><a href="#step-7">The study in the report</a></li>
+<li><a href="#step-8">What if more water comes: a scenario</a></li>
+<li><a href="#step-9">Change what differs, and run</a></li>
+<li><a href="#step-10">Side by side</a></li>
+<li><a href="#step-11">What differs in the set-up</a></li>
+<li><a href="#step-12">Along the channel</a></li>
+<li><a href="#step-13">Play the run</a></li>
+<li><a href="#step-14">Save it as a film</a></li>
+  </ol>
+</aside>
+<main class="tutorial">
+  <p class="crumb">Tutorial 20 of 20</p>
+  <h1>Can I trust the numbers? A mesh study and scenarios</h1>
+  <p class="lead">Run the weir on two coarser meshes to see which results depend on the mesh, then keep a second discharge as a scenario and set the two side by side.</p>
+  <div class="chips"><span class="chip">about 30 min</span><span class="chip level-intermediate">Intermediate</span><span class="chip topic">Free surface</span><span class="chip topic">Mesh</span><span class="chip topic">Checked against theory</span></div>
+  <p>A simulation gives its numbers on <em>a</em> mesh. Whether they are the numbers of the flow or those of the mesh, only a second mesh can tell. This tutorial takes the weir of the earlier tutorial and asks the two questions that come after every first result: <strong>does it change when the mesh changes?</strong> and <strong>what if the discharge is larger?</strong></p>
+<p>For the first, EasyFOAM runs the same project again on coarser meshes and sets the key numbers side by side. For the second, it keeps a variant of the project, a <em>scenario</em>, beside the original and compares the two. At the end you save the run as a film.</p>
+  <div class="learn"><h3>What you will learn</h3><ul><li>run a mesh sensitivity study and read its table: change, order, uncertainty and verdict</li><li>tell the results that can be used from those that need a finer mesh</li><li>keep a variant of a project as a scenario, and compare scenarios side by side</li><li>play the saved times and save them as a film</li></ul><p class="run-time">Computer time: two runs of the weir and two short ones for the study: about twenty minutes on four cores.</p></div>
+<section class="step" id="step-1">
+<h2><span class="step-number">1</span>Open the example</h2>
+<p>Start EasyFOAM. This case is one of the examples on the start page: it comes with every setting filled in, and this tutorial walks through each of them so that you understand the case and could build it yourself.</p>
+<ol class="marks"><li>Click <strong>Flow over a weir</strong>.</li></ol>
+<figure><a href="img/trust/01.webp" class="zoom"><img src="img/trust/01.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 1: Open the example" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-2">
+<h2><span class="step-number">2</span>Name the project</h2>
+<p>The project is an ordinary folder that EasyFOAM creates for you.</p>
+<ol class="marks"><li>Type a name, for example <code>weir-study</code>.</li><li>Click <strong>Create project</strong>.</li></ol>
+<figure><a href="img/trust/02.webp" class="zoom"><img src="img/trust/02.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 2: Name the project" loading="lazy" width="650" height="248"></a></figure>
+</section>
+<section class="step" id="step-3">
+<h2><span class="step-number">3</span>Mesh and run the weir</h2>
+<p>This is the case of the tutorial <a href="weir.html">Flow over a weir</a>, with nothing changed: a channel 6 m long, a weir 0.51 m high, and 0.05 m³/s coming in. Generate the mesh, start the run and wait for it to finish. The outflow settles close to the inflow, and the reservoir at about 0.67 m.</p>
+<ol class="marks"><li>Click <strong>Mesh</strong> in the toolbar (or press <strong>F5</strong>).</li><li>Click <strong>Run</strong> in the toolbar (or press <strong>F6</strong>).</li><li>The outflow ends close to 0.05 m³/s.</li></ol>
+<figure><a href="img/trust/03.webp" class="zoom"><img src="img/trust/03.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 3: Mesh and run the weir" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-4">
+<h2><span class="step-number">4</span>Ask whether the mesh decides</h2>
+<p>The result looks right. But the cells are 62.5 mm cubes, half that around the weir, and the water over the crest is about 160 mm deep: five cells. Would a different mesh give a different head on the weir?</p>
+<p>In the <strong>Results</strong> step, press <strong>Mesh sensitivity…</strong> (it is also in the <em>Simulation</em> menu).</p>
+<ol class="marks"><li>Click <strong>Mesh sensitivity…</strong>.</li></ol>
+<figure><a href="img/trust/04.webp" class="zoom"><img src="img/trust/04.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 4: Ask whether the mesh decides" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-5">
+<h2><span class="step-number">5</span>Choose the other meshes</h2>
+<p>The study needs the project's own result, which is there, and one or two more meshes.</p>
+<ul><li><strong>Two coarser meshes</strong> is the quick choice: with 1.5 times fewer cells in each direction, a mesh has about a third of the cells and needs longer time steps, so both runs together take a fraction of the first one.</li><li><strong>One coarser and one finer mesh</strong> or <strong>Two finer meshes</strong> test the mesh from the side that matters most, and cost several times the first run.</li><li><strong>One coarser mesh</strong> gives the change only: an order and an uncertainty need three meshes.</li></ul>
+<p>Below the choice, EasyFOAM lists the meshes it will make. Leave the ratio at <code>1.5</code>: meshes that are too alike cannot tell a trend from the noise.</p>
+<ol class="marks"><li><strong>Meshes</strong>: <em>Two coarser meshes</em>.</li><li><strong>Cells from mesh to mesh</strong>: <code>1.5</code>.</li><li>The meshes that will be made, and how long their runs take.</li><li>Click <strong>Run the study</strong>.</li></ol>
+<figure><a href="img/trust/05.webp" class="zoom"><img src="img/trust/05.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 5: Choose the other meshes" loading="lazy" width="1475" height="875"></a></figure>
+<aside class="tip"><p>The other meshes are kept inside the project folder. Run the study again after a change and only what is missing is run.</p></aside>
+</section>
+<section class="step" id="step-6">
+<h2><span class="step-number">6</span>Read the table</h2>
+<p>Each mesh is made and run in turn; the log and the progress bar show where the study is. When it has finished, the table sets the key numbers of the three meshes side by side:</p>
+<ul><li><strong>Change</strong>: how far the number moved from the second finest mesh to the finest.</li><li><strong>Order</strong>: how fast the changes shrink. About 1 to 2 is what the methods of OpenFOAM can give.</li><li><strong>On a mesh without end</strong>: where the number is heading (Richardson extrapolation).</li><li><strong>Uncertainty</strong>: 1.25 times the distance of <em>this</em> mesh's value from there, the grid convergence index that journals ask for.</li><li><strong>Verdict</strong>: <em>mesh-independent</em> below 2 %, <em>look at it</em> below 5 %, <em>depends on the mesh</em> above.</li></ul>
+<p>Here the <strong>water level in the reservoir</strong>, which is what a weir formula needs, moves by about half a percent and is heading for 0.674 m: it can be used. The thin jet <strong>downstream</strong> is another matter. It is 40 mm deep, less than one cell, and its depth and the head it has lost go up and down from mesh to mesh. Click a row to read what is said about it.</p>
+<p><em>Look at it</em> also marks a number whose change is small but does not shrink from mesh to mesh, such as the gauge here. Nothing is wrong with it; the three meshes just do not show where it is heading.</p>
+<ol class="marks"><li>The outcome in a sentence, with the numbers that depend on the mesh by name.</li><li>The reservoir level: <em>mesh-independent</em>.</li><li>The jet downstream: <em>depends on the mesh</em>.</li><li>What is said about the row that was clicked.</li></ol>
+<figure><a href="img/trust/06.webp" class="zoom"><img src="img/trust/06.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 6: Read the table" loading="lazy" width="1475" height="875"></a></figure>
+<aside class="tip"><p>A number that depends on the mesh needs smaller cells where it is made: here a refinement region along the bed downstream of the weir, or more cells in the base mesh. Then run the study again.</p></aside>
+</section>
+<section class="step" id="step-7">
+<h2><span class="step-number">7</span>The study in the report</h2>
+<p>Close the study. The report of the project now carries it: press <strong>Write a report…</strong> and the page has a section <em>Mesh sensitivity</em> with the table, and one line among its checks that says whether the key numbers depend on the mesh. If you change the set-up afterwards, the report says that the study is of the earlier one.</p>
+<ol class="marks"><li><strong>Write a report…</strong> (Ctrl+Shift+R).</li></ol>
+<figure><a href="img/trust/07.webp" class="zoom"><img src="img/trust/07.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 7: The study in the report" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-8">
+<h2><span class="step-number">8</span>What if more water comes: a scenario</h2>
+<p>The second question. Open <strong>File &gt; Scenarios &gt; New scenario…</strong> and give the variant a name. A scenario is a copy of the set-up, kept in the project folder beside the original. With <strong>Take the mesh along</strong> ticked it starts with the mesh that is there, so nothing has to be meshed again as long as the geometry stays the same.</p>
+<ol class="marks"><li><strong>Name</strong>: <code>high-flow</code>.</li><li><strong>Take the mesh along</strong> stays ticked.</li><li>Click <strong>Make the scenario</strong>.</li></ol>
+<figure><a href="img/trust/08.webp" class="zoom"><img src="img/trust/08.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 8: What if more water comes: a scenario" loading="lazy" width="575" height="291"></a></figure>
+</section>
+<section class="step" id="step-9">
+<h2><span class="step-number">9</span>Change what differs, and run</h2>
+<p>The window now works on the scenario: its name is in the title bar. Change the one thing that differs, the discharge at the inlet, and press <strong>Run</strong>. The mesh is already there.</p>
+<p><em>File &gt; Scenarios</em> also lists the project and its scenarios, and switches between them.</p>
+<ol class="marks"><li>Select <strong>inlet</strong>.</li><li><strong>Flow rate</strong>: <code>0.08</code> m³/s.</li><li>Click <strong>Run</strong> in the toolbar (or press <strong>F6</strong>).</li></ol>
+<figure><a href="img/trust/09.webp" class="zoom"><img src="img/trust/09.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 9: Change what differs, and run" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-10">
+<h2><span class="step-number">10</span>Side by side</h2>
+<p>When the run has finished, press <strong>Compare scenarios…</strong> in the Results step (it is also in <em>File &gt; Scenarios</em>). The table has a column for each scenario and the change from the first beside it: in percent, and for water levels in metres, since a level's height above the datum says nothing about how large a change is.</p>
+<p>With 1.6 times the discharge the reservoir stands 0.05 m higher: 0.21 m over the crest instead of 0.16 m. A weir formula with a fixed coefficient asks for a little more, 0.16 × 1.6^(2/3) = 0.22 m. That is as expected for a crest only 0.25 m long: the deeper the water over a short crest, the more easily it passes.</p>
+<ol class="marks"><li>The scenarios to compare.</li><li>The one the changes are counted from.</li><li>The discharge: about 60 % more.</li><li>The reservoir: 0.05 m higher.</li></ol>
+<figure><a href="img/trust/10.webp" class="zoom"><img src="img/trust/10.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 10: Side by side" loading="lazy" width="1225" height="850"></a></figure>
+</section>
+<section class="step" id="step-11">
+<h2><span class="step-number">11</span>What differs in the set-up</h2>
+<p>The second tab says in words which settings differ between the scenarios. Here it is one line. Weeks later, this is the tab that tells you what <em>with-baffles-2</em> actually was.</p>
+<ol class="marks"><li>One setting differs: the flow rate at the inlet.</li></ol>
+<figure><a href="img/trust/11.webp" class="zoom"><img src="img/trust/11.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 11: What differs in the set-up" loading="lazy" width="1225" height="850"></a></figure>
+</section>
+<section class="step" id="step-12">
+<h2><span class="step-number">12</span>Along the channel</h2>
+<p>The third tab draws the long sections of the scenarios over each other: water level, depth, velocity, Froude number, total head or discharge. With more water the surface is higher all along the reservoir and over the crest, and the jet below the weir is thicker.</p>
+<p><strong>Save the table…</strong> writes the key numbers as a CSV file for a spreadsheet, and <strong>Write a comparison report…</strong> makes a page with the settings that differ, the table and this plot.</p>
+<ol class="marks"><li>What to draw along the channel.</li><li>The two water surfaces over the bed.</li><li><strong>Save the table…</strong></li><li><strong>Write a comparison report…</strong></li></ol>
+<figure><a href="img/trust/12.webp" class="zoom"><img src="img/trust/12.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 12: Along the channel" loading="lazy" width="1225" height="850"></a></figure>
+</section>
+<section class="step" id="step-13">
+<h2><span class="step-number">13</span>Play the run</h2>
+<p>One more way to look at a result. Go back to the project with <em>File &gt; Scenarios &gt; The project itself</em>. In the Results step, <strong>Play</strong> shows the saved times one after the other in the 3D view: the reservoir rises, the first water goes over the crest and the jet runs down the channel.</p>
+<ol class="marks"><li><strong>Play</strong> the saved times.</li><li><strong>Save animation…</strong> to keep them as a file.</li></ol>
+<figure><a href="img/trust/13.webp" class="zoom"><img src="img/trust/13.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 13: Play the run" loading="lazy" width="1900" height="1125"></a></figure>
+</section>
+<section class="step" id="step-14">
+<h2><span class="step-number">14</span>Save it as a film</h2>
+<p><strong>Save animation…</strong> writes what the 3D view shows, from the view you have chosen, as a video (MP4) or an animated picture (GIF). Choose the first and the last time, how many pictures a second, and keep <strong>The same colours in every picture</strong> ticked so that a colour means the same speed throughout.</p>
+<ol class="marks"><li>From the first saved time to the last.</li><li>Pictures a second.</li><li>The same colours in every picture.</li><li>Click <strong>Save</strong>.</li></ol>
+<figure><a href="img/trust/14.webp" class="zoom"><img src="img/trust/14.webp" alt="Can I trust the numbers? A mesh study and scenarios, step 14: Save it as a film" loading="lazy" width="662" height="442"></a></figure>
+<aside class="tip"><p>An MP4 needs the small <code>imageio-ffmpeg</code> package (<code>pip install easyfoam[movie]</code>); a GIF needs nothing more.</p></aside>
+</section>
+  <nav class="pager"><a class="prev" href="reach.html"><span>Previous</span>A river reach from a survey</a></nav>
+</main>
+</div>
+<div class="lightbox" hidden><img alt=""></div>
+<footer class="foot">
+  <p>EasyFOAM is free software (GPL-3.0-or-later). It is an independent project: it is not approved or endorsed by OpenCFD Limited, producer and distributor of the OpenFOAM software via www.openfoam.com and owner of the OPENFOAM® and OpenCFD® trade marks, and it is not affiliated with any other vendor of simulation software.</p>
+</footer>
+<script src="../assets/site.js"></script>
+</body>
+</html>

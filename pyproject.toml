@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "easyfoam"
-version = "0.15.0"
+version = "0.16.0"
 description = "An open-source desktop front-end for OpenFOAM: geometry, meshing, case setup, run and results in one window."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -30,10 +30,15 @@ gui = [
 cad = [
     "gmsh>=4.11",  # STEP / IGES / BREP import
 ]
+movie = [
+    "pillow>=10",  # animated pictures (GIF)
+    "imageio-ffmpeg>=0.5",  # videos (MP4): brings the ffmpeg encoder
+]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
     "pillow>=10",  # pictures of the tutorials website
+    "imageio-ffmpeg>=0.5",  # the tests of saved videos
 ]
 
 [project.scripts]

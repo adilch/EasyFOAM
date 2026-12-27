@@ -59,7 +59,7 @@ current version, through WSL or natively), keeps **plain case folders** that
 remain usable by hand, and has no cell or core limits. That is the space
 EasyFOAM aims at. If that distinction does not matter to you, use BARAM.
 
-## Where EasyFOAM stands (v0.15.0)
+## Where EasyFOAM stands (v0.16.0)
 
 Legend: done = works and is tested end to end; partial; planned = see roadmap.
 
@@ -122,7 +122,7 @@ Legend: done = works and is tested end to end; partial; planned = see roadmap.
 | Hydraulic structures from design values, drawn as they are typed: WES ogee crest (design discharge), stepped spillway (flow regime), labyrinth weir, USBR stilling basins II / III / IV, box or pipe culverts on or buried in the bed, vertical-slot fishway | done |
 | Piano-key weirs, shaft and side-channel spillways, flip buckets, baffled chutes, flumes | planned |
 | Sediment transport and bed change, air entrainment | planned |
-| Boundary presets: velocity inlet, pressure outlet, wall, moving wall, slip, symmetry/empty | done |
+| Boundary presets: velocity inlet, pressure outlet (in pascals, shown as a head too), wall, moving wall, slip, symmetry/empty | done |
 | Time tables for inflow and tailwater | done |
 | Wider boundary-condition library, profiles | planned |
 | Material list (air, water, oils) | done (small) |
@@ -151,5 +151,9 @@ Legend: done = works and is tested end to end; partial; planned = see roadmap.
 | Built-in 3D view of geometry, mesh and results with slices | done (basic) |
 | Results by name and unit, pressure in pascals; colour maps (also colour-blind-safe), range typed, fixed or fitted to the whole run | done |
 | One-click ParaView | done |
-| Parametric studies, parameters and expressions | planned |
+| Mesh sensitivity study: the project on coarser or finer meshes, observed order, Richardson extrapolation and grid convergence index per key number, with a verdict, in the report | done |
+| Scenarios: variants of a project compared side by side (key numbers, settings that differ, long sections), as a table, CSV and report | done |
+| Animation of the saved times, played in the 3D view and saved as MP4 or GIF | done |
+| Checks in reports: rating curve against the weir formula, energy taken out in a basin, inlet or outlet control of a culvert (HDS-5) | done |
+| Parameter sweeps and expressions | planned |
 | Cluster / remote runs | planned |

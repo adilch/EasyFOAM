@@ -101,12 +101,17 @@ def test_an_inflow_hydrograph_and_a_rising_tailwater(tmp_path, runtime, processo
         assert -np.interp(at, t_in, q_in) == pytest.approx(flow, rel=0.02)  # the water let in follows its table
     results = CaseResults(case, p.name)
 
-    def level(times, at):  # averaged over saved times: the short, smooth channel sloshes a little
-        sections = [hy.long_section(results.read(t), p, case, time=t) for t in times]
-        return hy.average_sections(sections).value_at("water_level", at)
+    def level(times, start, end):
+        """The water level averaged over saved times and over a stretch of the channel.
 
-    assert level((8, 10, 12), 3.0) == pytest.approx(0.23, abs=0.01)  # the level follows the rising tailwater
-    assert level((22, 24, 26), 3.0) == pytest.approx(0.26, abs=0.01)
-    assert level((22, 24, 26), 1.0) == pytest.approx(0.26, abs=0.02)  # and the rise reaches upstream
+        Once the tailwater has risen the short, smooth channel is choppy: at one station, three saved times give
+        a level that differs by a centimetre between one processor and two. Over a stretch they agree.
+        """
+        mean = hy.average_sections([hy.long_section(results.read(t), p, case, time=t) for t in times])
+        return float(np.mean([mean.value_at("water_level", x) for x in np.linspace(start, end, 21)]))
+
+    assert level((8, 10, 12), 3.0, 3.0) == pytest.approx(0.23, abs=0.01)  # the level follows the rising tailwater
+    assert level((22, 24, 26), 2.0, 3.5) == pytest.approx(0.26, abs=0.01)
+    assert level((22, 24, 26), 0.5, 2.0) == pytest.approx(0.26, abs=0.02)  # and the rise reaches upstream
     _times, gauges = read_level_elevations(case, p.probes)
     assert len(gauges) == 2  # the gauges recorded too (a splash at the outlet can upset a single one)

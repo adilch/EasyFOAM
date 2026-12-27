@@ -52,6 +52,7 @@ from easyfoam.gui.help import DOCS, opener, tutorial_for
 from easyfoam.gui.icons import icon
 from easyfoam.gui.jobs import DetectThread, JobThread
 from easyfoam.gui.layout import FoldingSplitter, PlotWindow
+from easyfoam.gui.meshstudy import MeshStudyDialog
 from easyfoam.gui.panels import (
     BoundaryPanel,
     GeometryPanel,
@@ -61,6 +62,7 @@ from easyfoam.gui.panels import (
     RunPanel,
 )
 from easyfoam.gui.safety import Banner, VersionsDialog, usable_versions
+from easyfoam.gui.scenarios import CompareDialog, NewScenarioDialog
 from easyfoam.gui.search import SearchBox
 from easyfoam.gui.sidebar import (
     COMPACT_WIDTH,
@@ -149,6 +151,9 @@ class MainWindow(QMainWindow):
         self._flow_curves: dict = {}
         self._force_curves: dict = {}
         self._pending_field = ""
+        self._study = None  # the mesh study that is running: its plan, and the meshes and runs still to come
+        self._study_dialog = None
+        self._compare_dialog = None
         self._ticks = 0
         self._pace = Pace()  # how fast the running task goes, for the time it still needs
         self._job_started = 0.0
@@ -256,6 +261,9 @@ class MainWindow(QMainWindow):
         self.results_panel.hydraulics_requested.connect(self.hydraulics)
         self.results_panel.export_requested.connect(lambda: self.export_table())
         self.results_panel.report_requested.connect(lambda: self.write_report())
+        self.results_panel.animation_requested.connect(lambda: self.save_animation())
+        self.results_panel.compare_requested.connect(lambda: self.compare_scenarios())
+        self.results_panel.mesh_study_requested.connect(lambda: self.mesh_study())
         colours = self.results_panel.colours
         colours.choose_map(state.load_colour_map())
         colours.map_chosen.connect(state.save_colour_map)
@@ -533,6 +541,15 @@ class MainWindow(QMainWindow):
         self.copy_action = action("Save a copy as…", lambda _checked=False: self.save_copy(), "folder", None,
                                   "Save this set-up as a new project in another folder, and carry on there")  # fmt: skip
         file_menu.addAction(self.copy_action)
+        self.new_scenario_action = action("New scenario…", lambda _checked=False: self.new_scenario(), "result-scenario",
+                                          None, "Keep a variant of this set-up beside it (another gate opening, a "
+                                          "higher discharge, with baffles) to run and compare")  # fmt: skip
+        self.compare_action = action("Compare scenarios…", lambda _checked=False: self.compare_scenarios(),
+                                     "result-compare", None, "The key numbers and the long sections of the scenarios "
+                                     "side by side, and what differs in their set-up")  # fmt: skip
+        self.scenario_menu = file_menu.addMenu(icon("result-scenario"), "Scenarios")
+        self.scenario_menu.aboutToShow.connect(self._fill_scenario_menu)
+        self._fill_scenario_menu()
         self.versions_action = action("Earlier versions…", lambda _checked=False: self.go_back_to_version(), "history",
                                       None, "Go back to the project as it was some minutes or days ago")  # fmt: skip
         file_menu.addAction(self.versions_action)
@@ -564,6 +581,14 @@ class MainWindow(QMainWindow):
         for act in (self.mesh_action, self.run_action, self.continue_action, self.stop_action, self.explain_action):
             sim_menu.addAction(act)
         sim_menu.addSeparator()
+        self.animation_action = action("Save animation…", lambda _checked=False: self.save_animation(), "result-film",
+                                       None, "Save what the 3D view shows at every saved time as a video (MP4) or an "
+                                       "animated picture (GIF)")  # fmt: skip
+        sim_menu.addAction(self.animation_action)
+        self.study_action = action("Mesh sensitivity…", lambda _checked=False: self.mesh_study(), "result-mesh-study",
+                                   None, "Run the project on coarser or finer meshes too, and see how far its key "
+                                   "numbers depend on the mesh")  # fmt: skip
+        sim_menu.addAction(self.study_action)
         sim_menu.addAction(self.paraview_action)
 
         view_menu = self.menuBar().addMenu("&View")
@@ -882,7 +907,8 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.workspace_page if is_open else self.welcome)
         for act in (self.save_action, self.mesh_action, self.run_action, self.paraview_action,
                     self.folder_action, self.close_action, self.template_action, self.report_action,
-                    self.copy_action, self.versions_action):  # fmt: skip
+                    self.copy_action, self.versions_action, self.new_scenario_action, self.compare_action,
+                    self.study_action):  # fmt: skip
             act.setEnabled(is_open)
         self.stop_action.setEnabled(False)
         self.continue_action.setEnabled(False)
@@ -908,6 +934,12 @@ class MainWindow(QMainWindow):
 
     def _update_title(self) -> None:
         name = f"{self.project.name} — " if self.project else ""
+        if self.project and self.case_dir is not None:
+            from easyfoam import scenarios as sc
+
+            root = sc.root_of(self.case_dir)
+            if root != self.case_dir:
+                name = f"{root.name} › scenario {self.case_dir.name} — "
         note = " (to look at only)" if self._look_only else " (NOT SAVED)" if self._save_problem else ""
         self.setWindowTitle(f"{name}EasyFOAM {__version__}{note if self.project else ''}")
 
@@ -1259,6 +1291,125 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Now working on the copy in {folder}. The mesh and results stay with the original.",
                                          10000)  # fmt: skip
         return opened
+
+    # --- scenarios -------------------------------------------------------------------------------------------
+
+    def _fill_scenario_menu(self) -> None:
+        from easyfoam import scenarios as sc
+
+        menu = self.scenario_menu
+        menu.clear()
+        menu.addAction(self.new_scenario_action)
+        menu.addAction(self.compare_action)
+        if self.case_dir is None:
+            return
+        menu.addSeparator()
+        for scenario in sc.list_scenarios(self.case_dir):
+            has = "results" if scenario.has_results else "meshed" if scenario.has_mesh else "not meshed yet"
+            label = (f"The project itself ({scenario.path.name})" if scenario.base else scenario.name) + f"    — {has}"
+            entry = menu.addAction(label, lambda path=scenario.path: self.open_scenario(path))
+            entry.setCheckable(True)
+            entry.setChecked(_same_folder(scenario.path, self.case_dir))
+
+    def open_scenario(self, path: Path) -> bool:
+        """Carry on in another scenario of this project (or in the project itself)."""
+        if self.case_dir is not None and _same_folder(path, self.case_dir):
+            return True
+        return self.open_project(path)
+
+    def new_scenario(self, name: str | None = None, with_mesh: bool | None = None, open_after: bool = True) -> Path | None:
+        """A variant of this set-up, kept beside it in the project folder; the window carries on in it."""
+        from easyfoam import scenarios as sc
+
+        if self.project is None or self.case_dir is None:
+            return None
+        if self.thread is not None:
+            self.notify("Scenarios", "A task is still running. Stop it first.")
+            return None
+        has_mesh = bool(self.mesh_patches())
+        if name is None:
+            dialog = NewScenarioDialog([s.name for s in sc.list_scenarios(self.case_dir)], has_mesh, self)
+            if dialog.exec() != dialog.DialogCode.Accepted:
+                return None
+            name, with_mesh = dialog.name.text(), dialog.with_mesh.isChecked()
+        self.save_project()
+        try:
+            path = sc.create(self.case_dir, name, self.project, with_mesh=has_mesh if with_mesh is None else with_mesh)
+        except (OSError, ValueError) as exc:
+            self.notify("Scenarios", f"The scenario could not be made: {exc}", "error")
+            return None
+        log.info("Made a scenario (%s the mesh).", "with" if (path / "constant" / "polyMesh").is_dir() else "without")
+        if open_after and self.open_project(path):
+            self.statusBar().showMessage(f"Now working on scenario “{path.name}”. Change what differs, then run it; "
+                                         "File > Scenarios > Compare scenarios… sets the results side by side.",
+                                         15000)  # fmt: skip
+        return path
+
+    def _scenario_cases(self) -> list:
+        """Every scenario of the project with its key numbers (reading the results takes a moment)."""
+        from easyfoam import scenarios as sc
+
+        self.save_project()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.statusBar().showMessage("Reading the results of the scenarios…")
+        QApplication.processEvents()
+        try:
+            average = self.results_panel.average.value()
+            return [sc.read_case(s.path, s.name, average) for s in sc.list_scenarios(self.case_dir)]
+        finally:
+            QApplication.restoreOverrideCursor()
+            self.statusBar().clearMessage()
+
+    def compare_scenarios(self, show: bool = True) -> CompareDialog | None:
+        """The scenarios of the project side by side: key numbers, what differs in the set-up, long sections."""
+        if self.project is None or self.case_dir is None:
+            return None
+        try:
+            cases = self._scenario_cases()
+        except (OSError, ValueError, KeyError) as exc:
+            self.notify("Scenarios", f"The scenarios could not be read: {exc}", "error")
+            return None
+        if len(cases) < 2:
+            self.notify("Scenarios", "There is nothing to compare yet: this project has no scenarios.\n\n"
+                        "File > Scenarios > New scenario… makes one: a copy of this set-up, kept beside it, in which "
+                        "you change what differs (a gate opening, a discharge, a row of baffles) and run it.")  # fmt: skip
+            return None
+        dialog = CompareDialog(cases, self._scenario_cases, self, plots=self.plot is not None)
+        dialog.report_requested.connect(lambda: self.write_comparison(dialog))
+        self._compare_dialog = dialog  # kept, so it stays open beside the window
+        if show:
+            dialog.show()
+        return dialog
+
+    def write_comparison(self, dialog: CompareDialog, path: Path | None = None, open_after: bool = True) -> Path | None:
+        """The comparison as a web page or a PDF: what differs, the key numbers and the plot along the channel."""
+        from easyfoam import report
+        from easyfoam import scenarios as sc
+
+        cases = dialog.cases()
+        if len(cases) < 2 or self.case_dir is None:
+            return None
+        root = sc.root_of(self.case_dir)
+        if path is None:
+            name, kind = QFileDialog.getSaveFileName(dialog, "Save the comparison", str(root / f"{root.name}-scenarios.html"),
+                                                     "Web page (*.html);;PDF document (*.pdf)")  # fmt: skip
+            if not name:
+                return None
+            path = Path(name)
+            if path.suffix.lower() not in (".html", ".htm", ".pdf"):
+                path = path.with_suffix(".pdf" if "PDF" in kind else ".html")
+        try:
+            picture = dialog.figure()
+            figures = [report.Figure(dialog.along_title(), picture,
+                                     "sections averaged over the last saved times of each run")] if picture else []  # fmt: skip
+            report.write(sc.comparison_report(cases, figures, f"{root.name}: scenarios compared"), path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.notify("Scenarios", f"The comparison could not be written: {exc}", "error")
+            return None
+        self.statusBar().showMessage(f"Comparison written: {path}", 12000)
+        if open_after:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        return path
 
     def _project_changed(self, shape: bool = False, physics: bool = False) -> None:
         self._save_timer.start()
@@ -1715,7 +1866,7 @@ class MainWindow(QMainWindow):
         while thread.lines:
             line = thread.lines.popleft()
             match = _CELLS.match(line)
-            if match:
+            if match and thread.name != "mesh study":  # the meshes of a study are not the project's
                 self._mesh_cells = int(match.group(1))
             lines.append(line)
         if lines:
@@ -1762,6 +1913,11 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, name, str(result))
             return
         assert isinstance(result, JobResult)
+        if name == "mesh study":
+            if result.ok and self._study_next():
+                return  # the next mesh of the study is being made or run
+            seconds = time.monotonic() - (self._study["started"] if self._study else self._job_started)
+            spent = took(seconds)
         if result.stopped:
             message = f"{name.capitalize()} stopped after {spent}."
         elif not result.ok:
@@ -1773,6 +1929,9 @@ class MainWindow(QMainWindow):
             message = f"Computed: {quantity(self._pending_field, self.project).name.lower()}, in {spent}."
         elif name == "tracer test":
             message = f"Tracer test finished in {spent}."
+        elif name == "mesh study":
+            ended_early = self._study is None or self._study["aborted"]
+            message = "The mesh study ended early." if ended_early else f"Mesh study finished in {spent}."
         elif self._stop_requested:
             message = "Stopped; the current state was saved. Use Continue to carry on."
         else:
@@ -1793,12 +1952,124 @@ class MainWindow(QMainWindow):
             self._show_computed()
         if result.ok and name == "tracer test":
             self.hydraulics("residence")
+        if name == "mesh study":
+            self._study_ended(result.ok, message)
         if result.ok and name == "run":
             if solver_spec(self.project.physics.solver).multiphase:
                 self.results_panel.select_field("U", "water")  # the water surface, coloured by speed
             self.steps.setCurrentRow(STEPS.index("Results"))
         self.refresh_view()
         self.show_failure()
+
+    # ------------------------------------------------------- mesh sensitivity
+
+    def mesh_study(self, show: bool = True) -> MeshStudyDialog | None:
+        """The dialog of the mesh sensitivity study: the study made before, and the other meshes to run."""
+        from easyfoam import meshstudy as ms
+        from easyfoam.report import read_log
+
+        if self.project is None or self.case_dir is None:
+            return None
+        if self._study_dialog is not None:
+            self._study_dialog.close()
+        parser = read_log(self.project, self.case_dir)
+        study = ms.load(self.case_dir)
+        took = (parser.clock_time or parser.execution_time) if parser is not None else None  # what the user waited
+        dialog = MeshStudyDialog(self.project, took, bool(computed_times(self.case_dir)), study,
+                                 ms.changed_since(study, self.project) if study is not None else (), self)  # fmt: skip
+        dialog.run_requested.connect(lambda kind, ratio: self.run_mesh_study(kind, ratio))
+        dialog.stop_requested.connect(self.stop_job)
+        if self.thread is not None and self.thread.name == "mesh study":
+            dialog.set_running(True, self.run_panel.status.text())
+        self._study_dialog = dialog
+        if show:
+            dialog.show()
+        return dialog
+
+    def run_mesh_study(self, kind: str = "coarser", ratio: float = 1.5) -> bool:
+        """Mesh and run the other meshes of the study one after the other; what was run before is kept."""
+        from easyfoam import meshstudy as ms
+
+        if not self._can_start():
+            return False
+        if not computed_times(self.case_dir):
+            self.notify("Mesh sensitivity", "Run the project itself first: the study sets other meshes beside its result.")
+            return False
+        try:
+            levels = ms.plan(self.project, kind, ratio)
+            others = [level for level in levels if level.step != 0]
+            queue = []
+            for count, level in enumerate(others, start=1):
+                if ms.finished(self.case_dir, self.project, level, ratio):
+                    level.refinement = ms.scaled(self.project, ratio**level.step)[1]
+                else:
+                    queue += [(count, level, "mesh"), (count, level, "run")]
+        except (ms.StudyError, OSError) as exc:
+            self.notify("Mesh sensitivity", f"The study cannot be made: {exc}.", "error")
+            return False
+        self._study = {"kind": kind, "ratio": ratio, "levels": levels, "others": len(others), "queue": queue,
+                       "started": time.monotonic(), "aborted": False}  # fmt: skip
+        log.info("Mesh study: %s, ratio %g, %d meshes to run.", kind, ratio, len(queue) // 2)
+        if not queue:  # every mesh was run before with these settings: read them again
+            self._study_ended(True, "Every mesh of the study was run before with these settings.")
+            return True
+        return self._study_next()
+
+    def _study_next(self) -> bool:
+        """Start the next mesh or run of the study; False when none is left, or it could not be started."""
+        from easyfoam import meshstudy as ms
+
+        study = self._study
+        if study is None or not study["queue"]:
+            return False
+        count, level, stage = study["queue"].pop(0)
+        try:
+            if stage == "mesh":
+                target, changed = ms.prepare(self.case_dir, self.project, level, study["ratio"])
+                steps, parse, total = prepare_mesh(target, changed), None, None
+            else:  # the set-up of the run is written for the mesh that has just been made
+                target = ms.level_dir(self.case_dir, level)
+                changed = Project.load(target)
+                steps, parse, total = prepare_run(target, changed), changed.physics.solver, changed.run.end_time
+        except (OSError, ValueError, RuntimeError) as exc:
+            study["queue"], study["aborted"] = [], True
+            self.notify("Mesh sensitivity", f"The {level.name} mesh could not be prepared: {exc}", "error")
+            return False
+        doing = "meshing" if stage == "mesh" else "running"
+        text = f"Mesh study — mesh {count} of {study['others']} ({level.name}): {doing}…"
+        self.bottom.setCurrentWidget(self.log)
+        self._start("mesh study", steps, parse_step=parse, case_dir=target, total=total)
+        self.run_panel.status.setText(text)
+        self.statusBar().showMessage(text)
+        if self._study_dialog is not None:
+            self._study_dialog.set_running(True, text)
+        return True
+
+    def _study_ended(self, ok: bool, message: str) -> None:
+        """The study has run all its meshes, or was stopped or failed: read what there is, if it is whole."""
+        from easyfoam import meshstudy as ms
+
+        study, self._study = self._study, None
+        self._load_residual_history()  # the residuals shown are the project's own again, not the last mesh's
+        dialog = self._study_dialog
+        if dialog is not None:
+            dialog.set_running(False, message)
+        if study is None or not ok or study["aborted"]:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = ms.collect(self.case_dir, self.project, study["levels"], study["kind"], study["ratio"],
+                               self.results_panel.average.value())  # fmt: skip
+        except (OSError, ValueError, KeyError) as exc:
+            self.notify("Mesh sensitivity", f"The meshes were run, but their results could not be read: {exc}", "error")
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        log.info("Mesh study: %s", found.summary())
+        self.statusBar().showMessage(found.summary(), 20000)
+        self.run_panel.status.setText(message + " " + found.summary())
+        if dialog is not None:
+            dialog.show_study(found)
 
     # ------------------------------------------------------- when a task fails
 
@@ -1810,7 +2081,7 @@ class MainWindow(QMainWindow):
             self.project, name, result.failed_step, result.exit_code, output or "\n".join(result.tail), case_dir,
             parser.time, [largest for _mean, largest in parser.courant[-50:]], [p.name for p in self.mesh_patches()],
         ))  # fmt: skip
-        if name == "tracer test":  # it has settings of its own, derived from the project's when it starts
+        if name in ("tracer test", "mesh study"):  # they have settings of their own, derived from the project's
             found = replace(found, fixes=[], again="")
         log.warning("%s: %s | %s", name, found.key, found.said.replace("\n", " / ")[:400])
         return found
@@ -2214,6 +2485,81 @@ class MainWindow(QMainWindow):
             self.results_panel.colours.fix(min(ends), max(ends))
             low, high = shown.number(min(ends)), shown.number(max(ends))
             self.statusBar().showMessage(f"{shown.name}: {low} to {high} over {len(times)} saved times.", 8000)
+
+    # -------------------------------------------------------------- animation
+
+    def save_animation(self, settings=None, open_after: bool = True) -> Path | None:
+        """Save what the 3D view shows at every saved time as a video or an animated picture."""
+        from easyfoam.gui.animation import AnimationDialog
+
+        panel = self.results_panel
+        times = [t for t in panel.saved_times() if t is not None]
+        if self.project is None or self.case_dir is None or self.viewer is None or len(times) < 2 \
+                or not panel.field.count():  # fmt: skip
+            self.notify("Animation", "An animation needs results at two saved times or more, shown in the 3D view.")
+            return None
+        if self.current_step() != "Results":
+            self.steps.setCurrentRow(STEPS.index("Results"))
+        panel.play_button.setChecked(False)
+        shown = panel.quantity()
+        plain = panel.mode.currentData() == "mesh" or shown is None  # nothing is coloured by a value
+        if settings is None:
+            stem = f"{self.project.name}-{safe_name(shown.name.lower()) if shown else 'mesh'}"
+            dialog = AnimationDialog(times, self.case_dir / stem, lambda t: panel.time.itemText(panel.time.findData(t)),
+                                     plain or panel.colours.range() is not None, self)  # fmt: skip
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return None
+            settings = dialog.settings()
+        if settings.fix_colours and not plain and panel.colours.range() is None:
+            self.fit_whole_run()  # the same value keeps its colour from the first picture to the last
+        return self._write_animation(settings, open_after)
+
+    def _write_animation(self, settings, open_after: bool) -> Path | None:
+        from easyfoam import movie
+
+        class Cancelled(Exception):
+            pass
+
+        panel = self.results_panel
+        before = panel.time.currentData()
+        waiting = QProgressDialog("Drawing the saved times…", "Cancel", 0, len(settings.times), self)
+        waiting.setWindowTitle("Animation")
+        waiting.setWindowModality(Qt.WindowModality.WindowModal)
+        waiting.setMinimumDuration(0)
+        written: Path | None = None
+        try:
+            with movie.Movie(settings.path, settings.fps) as film:
+                for done, shown_time in enumerate(settings.times):
+                    waiting.setValue(done)
+                    QApplication.processEvents()
+                    if waiting.wasCanceled():
+                        raise Cancelled
+                    panel.show_time(shown_time)
+                    self.refresh_view()
+                    film.add(self.viewer.frame(settings.scale))
+                waiting.setLabelText("Writing the file…")
+                QApplication.processEvents()
+            written = settings.path
+        except Cancelled:
+            self.statusBar().showMessage("Animation cancelled; nothing was saved.", 8000)
+        except (OSError, ValueError, RuntimeError) as exc:
+            log.warning("The animation could not be saved", exc_info=exc)
+            self.notify("Animation", f"The animation could not be saved: {exc}", "error")
+        finally:
+            waiting.close()
+            if before is not None:
+                panel.show_time(before)
+            self.refresh_view()
+        if written is None:
+            return None
+        lasts = movie.seconds(len(settings.times), settings.fps)
+        size = written.stat().st_size / 1e6
+        self.statusBar().showMessage(
+            f"Animation saved ({len(settings.times)} pictures, {lasts:.3g} s, {size:.3g} MB): {written}", 12000)
+        log.info("Animation saved: %d pictures, %.3g MB", len(settings.times), size)
+        if open_after:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(written)))
+        return written
 
     # ------------------------------------------------------------- hydraulics
 

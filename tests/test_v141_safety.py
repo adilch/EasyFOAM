@@ -14,7 +14,7 @@ import pytest
 from easyfoam import storage
 from easyfoam.cli import main as cli
 from easyfoam.examples import weir
-from easyfoam.model import PROJECT_FILE, NewerProjectError, Project, ProjectFileError, newer_settings
+from easyfoam.model import FORMAT_VERSION, PROJECT_FILE, NewerProjectError, Project, ProjectFileError, newer_settings
 
 
 @pytest.fixture()
@@ -135,7 +135,7 @@ def test_what_is_not_newer_is_saved_as_usual(case):
     assert newer_settings({**data, "dropped_long_ago": 1, "saved_by": "0.2.0"}) == []  # an old setting, no longer used
     data.pop("saved_by")
     assert newer_settings({**data, "dropped_long_ago": 1}) == []  # written before 0.14.1
-    assert newer_settings({**data, "format_version": 2}) == ["its file format"]
+    assert newer_settings({**data, "format_version": FORMAT_VERSION + 1}) == ["its file format"]
 
 
 # --- one writer at a time ------------------------------------------------------------------------------------------

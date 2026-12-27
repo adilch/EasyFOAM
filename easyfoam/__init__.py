@@ -1,3 +1,3 @@
 """EasyFOAM - an open-source desktop front-end for OpenFOAM."""
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"

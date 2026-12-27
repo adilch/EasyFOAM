@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -65,8 +66,10 @@ from easyfoam.solvers import (
     WAVE_MODELS,
     solver_spec,
 )
+from easyfoam.units import parse_quantity
 
 NAME_ROLE = Qt.ItemDataRole.UserRole  # == 0x0100
+PLAY_PAUSE = 120  # ms between two saved times when they are played, on top of the time it takes to draw one
 
 KIND_ICONS = {
     "velocityInlet": "arrow-right-to-line",
@@ -104,7 +107,7 @@ PLANE_LABELS = {
 }
 KIND_HINTS = {
     "velocityInlet": "Fluid enters with this velocity.",
-    "pressureOutlet": "Fluid leaves freely at the given pressure (kinematic gauge pressure, p/rho).",
+    "pressureOutlet": "Fluid leaves freely at the given pressure, measured above that of the surroundings.",
     "slip": "No flow through the surface and no friction along it. Good for far-field sides.",
     "wall": "Solid surface, the fluid sticks to it.",
     "movingWall": "Solid surface that moves with this velocity (e.g. a belt or lid).",
@@ -1251,7 +1254,7 @@ class PhysicsPanel(Panel):
         for box in (flow_box, fluid_box, self.water_box, start_box, tracer_box):
             layout.addWidget(box)
         layout.addWidget(_hint(
-            "Pressure is the kinematic pressure p/ρ in m²/s². Multiply by the density to get pascals."
+            "Pressures are in pascals above the pressure of the surroundings, at the boundaries and in the results."
         ))
         layout.addStretch(1)
 
@@ -1538,7 +1541,13 @@ class BoundaryPanel(Panel):
         self.patch_list = QListWidget()
         self.kind = QComboBox()
         self.velocity = VectorEdit()
-        self.pressure = FloatEdit()
+        self.pressure = FloatEdit(unit="Pa")
+        self.pressure.setToolTip(
+            "Pressure above that of the surroundings (gauge), in pascals. Other units are taken as typed: "
+            "“2 kPa”, “0.1 bar”, “3 psi”, or a head of this fluid, “1.5 m”."
+        )
+        self.pressure.set_other_reading(self._pressure_from_head)
+        self.pressure_hint = _hint("")
         self.hint = _hint("")
         self.flow_rate = FloatEdit(check=NOT_NEGATIVE)
         self.flow_rate.setToolTip("Volume flow rate through this boundary in cubic metres per second.")
@@ -1601,7 +1610,8 @@ class BoundaryPanel(Panel):
         self.form = QFormLayout()
         self.form.addRow("Condition", self.kind)
         self.form.addRow("Velocity [m/s]", self.velocity)
-        self.form.addRow("Pressure p/ρ [m²/s²]", self.pressure)
+        self.form.addRow("Pressure [Pa]", self.pressure)
+        self.form.addRow(self.pressure_hint)
         self.form.addRow("Flow rate [m³/s]", self.flow_rate)
         self.form.addRow(self.flow_series_button)
         self.form.addRow(self.flow_series_hint)
@@ -1704,9 +1714,37 @@ class BoundaryPanel(Panel):
             self.manning.set_value(bc.manning if bc.manning > 0 else 0.013)
         self._show_rows(bc.kind)
 
+    def _weight(self) -> float:
+        """What a metre of head of the fluid weighs, in pascals (ρ g)."""
+        ph = self.project.physics
+        return float(ph.rho) * (math.hypot(*ph.gravity) or 9.81)
+
+    def _pressure_from_head(self, text: str) -> tuple[float, str] | None:
+        """A head typed into the pressure field (“1.5 m”, “20 cm”, “3 ft”), in pascals."""
+        if self.project is None:
+            return None
+        try:
+            head, _note = parse_quantity(text, "m")
+        except ValueError:
+            return None
+        pressure = head * self._weight()
+        return pressure, f"{head:.6g} m of head = {pressure:.6g} Pa"
+
+    def _show_head(self) -> None:
+        if self.project is None:
+            return
+        ph = self.project.physics
+        head = self.pressure.value() / self._weight()
+        text = f"= {head:.4g} m of head of this fluid (ρ = {ph.rho:g} kg/m³). A head can be typed too: “1.5 m”."
+        if SOLVERS[ph.solver].multiphase:
+            text += " In a free-surface run this is the pressure without the weight of the water above (p − ρgh)."
+        self.pressure_hint.setText(text)
+
     def _show_rows(self, kind: str) -> None:
         self.form.setRowVisible(self.velocity, kind in ("velocityInlet", "movingWall"))
         self.form.setRowVisible(self.pressure, kind == "pressureOutlet")
+        self.form.setRowVisible(self.pressure_hint, kind == "pressureOutlet")
+        self._show_head()
         self.form.setRowVisible(self.flow_rate, kind == "flowRateInlet")
         self.form.setRowVisible(self.flow_series_button, kind == "flowRateInlet")
         self.form.setRowVisible(self.flow_series_hint, kind == "flowRateInlet" and bool(self.flow_series_hint.text()))
@@ -2293,6 +2331,9 @@ class ResultsPanel(Panel):
     hydraulics_requested = Signal(str)  # long | pressure | loads | shear
     export_requested = Signal()
     report_requested = Signal()  # write a report of the project and its results
+    animation_requested = Signal()  # save the saved times, one after the other, as a video or an animated picture
+    compare_requested = Signal()  # set the results of the project's scenarios side by side
+    mesh_study_requested = Signal()  # run the project on other meshes: do its key numbers depend on the mesh?
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -2302,6 +2343,18 @@ class ResultsPanel(Panel):
         self.source.addItem("The tracer test", "tracer-test")
         self.source.setToolTip("Which results to show: the flow itself, or the tracer test that followed it.")
         self.time = QComboBox()
+        self.play_button = QPushButton(icon("play"), " Play")
+        self.play_button.setCheckable(True)
+        self.play_button.setToolTip("Show the saved times one after the other, from the one chosen to the last.")
+        self.animation_button = QPushButton(icon("result-film"), " Save animation…")
+        self.animation_button.setToolTip(
+            "Save what the 3D view shows at every saved time as a video (MP4) or an animated picture (GIF), "
+            "for a presentation or a client."
+        )
+        self._player = QTimer(self)
+        self._player.setSingleShot(True)
+        self._player.setInterval(PLAY_PAUSE)
+        self._player.timeout.connect(self._play_next)
         self.field = QComboBox()
         self.mode = QComboBox()
         self.mode.addItem("Slice through the flow", "slice")
@@ -2320,6 +2373,10 @@ class ResultsPanel(Panel):
         form = QFormLayout()
         form.addRow("Results of", self.source)
         form.addRow("Saved time", self.time)
+        moving = QHBoxLayout()
+        moving.addWidget(self.play_button)
+        moving.addWidget(self.animation_button)
+        form.addRow(moving)
         form.addRow("Quantity", self.field)
         self.display_form = form
         form.addRow("Show", self.mode)
@@ -2420,6 +2477,20 @@ class ResultsPanel(Panel):
             "(continuity, Bélanger, critical depth, the design of structures), as a web page or a PDF."
         )
         self.report_button.clicked.connect(self.report_requested)
+        self.compare_button = QPushButton(icon("result-compare"), " Compare scenarios…")
+        self.compare_button.setToolTip(
+            "Set this result beside those of the project's scenarios (File > Scenarios): the key numbers with their "
+            "changes, what differs in the set-up, and the long sections in one plot."
+        )
+        self.compare_button.clicked.connect(self.compare_requested)
+        self.study_button = QPushButton(icon("result-mesh-study"), " Mesh sensitivity…")
+        self.study_button.setToolTip(
+            "Run the same project on coarser or finer meshes too, and see how its key numbers change: an observed "
+            "order, the value on a mesh without end and an uncertainty for this mesh. The report includes it."
+        )
+        self.study_button.clicked.connect(self.mesh_study_requested)
+        self.play_button.toggled.connect(self._play)
+        self.animation_button.clicked.connect(self.animation_requested)
         self.info = _hint("")
 
         layout = QVBoxLayout(self)
@@ -2428,6 +2499,8 @@ class ResultsPanel(Panel):
         layout.addWidget(refresh)
         layout.addWidget(paraview)
         layout.addWidget(self.report_button)
+        layout.addWidget(self.compare_button)
+        layout.addWidget(self.study_button)
         layout.addWidget(calc_box)
         layout.addWidget(self.info)
         layout.addWidget(self.hydraulics_box)
@@ -2444,6 +2517,45 @@ class ResultsPanel(Panel):
     def _emit_view(self, *_args) -> None:
         if not self._loading:
             self.view_changed.emit()
+
+    def _play(self, on: bool) -> None:
+        """Step through the saved times, each shown as soon as the one before it is drawn."""
+        self.play_button.setIcon(icon("square" if on else "play"))
+        self.play_button.setText(" Stop" if on else " Play")
+        if not on:
+            self._player.stop()
+            return
+        if self.time.count() < 2:
+            self.play_button.setChecked(False)
+            return
+        if self.time.currentIndex() >= self.time.count() - 1:
+            self.time.setCurrentIndex(0)  # at the end: from the start again
+        self._player.start()
+
+    def _play_next(self) -> None:
+        if not self.play_button.isChecked():
+            return
+        following = self.time.currentIndex() + 1
+        if following >= self.time.count():
+            self.play_button.setChecked(False)
+            return
+        self.time.setCurrentIndex(following)  # the view is drawn before this returns
+        if following >= self.time.count() - 1:
+            self.play_button.setChecked(False)
+        else:
+            self._player.start()
+
+    def show_time(self, time: float) -> bool:
+        """Choose a saved time without asking for the view to be drawn (whoever calls draws it)."""
+        index = self.time.findData(time)
+        if index < 0:
+            return False
+        with self.loading():
+            self.time.setCurrentIndex(index)
+        return True
+
+    def saved_times(self) -> list[float]:
+        return [self.time.itemData(i) for i in range(self.time.count())]
 
     def quantity(self) -> Quantity | None:
         """The quantity chosen, with its name and unit."""
@@ -2476,6 +2588,9 @@ class ResultsPanel(Panel):
                 self.source.setCurrentIndex(0)
 
     def set_available(self, times: Sequence[float], fields: Sequence[str]) -> None:
+        self.play_button.setChecked(False)
+        for button in (self.play_button, self.animation_button):
+            button.setEnabled(len(times) > 1 and bool(fields))
         with self.loading():
             previous_field = self.field.currentData()
             steady = self.project is not None and SOLVERS[self.project.physics.solver].steady

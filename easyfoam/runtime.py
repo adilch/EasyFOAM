@@ -92,6 +92,28 @@ def runtimes_from_bashrc_paths(kind: str, paths: Iterable[str], distro: str = ""
     return found
 
 
+_ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+
+
+def keep_awake(on: bool) -> bool:
+    """Ask the computer not to go to sleep by itself while a task runs; True if it was asked.
+
+    A computer left alone goes into standby after its idle time, also in the middle of a long run: the run then
+    stands still until somebody comes back, and a program with a 3D view open may be ended. The request holds for
+    the thread that makes it, so the same thread takes it back. The display may still turn off, and closing the
+    lid or choosing Sleep still sleeps.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        state = _ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if on else 0)
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(state))
+    except (AttributeError, OSError):
+        return False
+
+
 def _no_window() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
