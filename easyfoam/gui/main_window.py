@@ -64,6 +64,7 @@ from easyfoam.gui.panels import (
 from easyfoam.gui.safety import Banner, VersionsDialog, usable_versions
 from easyfoam.gui.scenarios import CompareDialog, NewScenarioDialog
 from easyfoam.gui.search import SearchBox
+from easyfoam.gui.setupcheck import SetupDialog
 from easyfoam.gui.sidebar import (
     COMPACT_WIDTH,
     DETAIL_ROLE,
@@ -100,6 +101,7 @@ from easyfoam.problems import hide, log
 from easyfoam.quantities import quantity, residual_name
 from easyfoam.results import add_cavitation_index
 from easyfoam.runtime import Runtime
+from easyfoam.setupcheck import ready as setup_ready
 from easyfoam.solvers import solver_spec
 from easyfoam.storage import CaseLock, InUse, restore
 from easyfoam.templates import copy_project, create_from_template, list_templates, save_template, templates_dir
@@ -153,6 +155,8 @@ class MainWindow(QMainWindow):
         self._pending_field = ""
         self._study = None  # the mesh study that is running: its plan, and the meshes and runs still to come
         self._study_dialog = None
+        self._setup_dialog: SetupDialog | None = None
+        self._offer_setup_check = detect  # shown by itself once, if the first search finds no OpenFOAM
         self._compare_dialog = None
         self._ticks = 0
         self._pace = Pace()  # how fast the running task goes, for the time it still needs
@@ -192,6 +196,7 @@ class MainWindow(QMainWindow):
         self._pump.timeout.connect(self._drain_job_output)
 
         self.runtime_label = QLabel("OpenFOAM: searching…" if detect else "OpenFOAM: not selected")
+        self.runtime_label.linkActivated.connect(lambda _link: self.check_setup())
         self.statusBar().addPermanentWidget(self.runtime_label)
         self.time_left = QLabel("")  # how long the running task still needs, once its pace is known
         self.time_left.hide()
@@ -1493,6 +1498,30 @@ class MainWindow(QMainWindow):
             self.runtime = self.runtimes[0]
         self._fill_runtime_menu()
         self._show_runtime()
+        offer, self._offer_setup_check = self._offer_setup_check, False
+        if offer and self.runtime is None and state.load_setup_check_at_start():
+            self.check_setup(at_start=True)  # a new computer: say what is missing before anything is tried
+
+    def check_setup(self, at_start: bool = False, items: list | None = None) -> None:
+        """OpenFOAM > Check the set-up: what EasyFOAM needs, what is there, and what to type for what is not."""
+        if self._setup_dialog is not None:
+            self._setup_dialog.raise_()
+            self._setup_dialog.activateWindow()
+            return
+        dialog = SetupDialog(self, items=items, at_start=at_start)
+        dialog.checked.connect(self._setup_checked)
+        dialog.finished.connect(self._setup_closed)
+        self._setup_dialog = dialog
+        dialog.show()  # beside the window, which stays usable: the commands are typed elsewhere meanwhile
+
+    def _setup_checked(self, items: list) -> None:
+        if setup_ready(items) and self.runtime is None:
+            self.detect_runtimes()  # OpenFOAM has just been installed: take it without a restart
+
+    def _setup_closed(self, _result: int = 0) -> None:
+        dialog, self._setup_dialog = self._setup_dialog, None
+        if dialog is not None:
+            dialog.deleteLater()
 
     def _fill_runtime_menu(self) -> None:
         self.runtime_menu.clear()
@@ -1508,7 +1537,9 @@ class MainWindow(QMainWindow):
         if not known:
             self.runtime_menu.addAction("No OpenFOAM installation found").setEnabled(False)
         self.runtime_menu.addSeparator()
-        self.runtime_menu.addAction("Search again", self.detect_runtimes)
+        self.runtime_menu.addAction(icon("refresh-cw"), "Search again", self.detect_runtimes)
+        check = self.runtime_menu.addAction(icon("list-checks"), "Check the set-up…", lambda: self.check_setup())
+        check.setStatusTip("Is everything there that EasyFOAM needs (Linux, OpenFOAM), and what to type if not")
 
     def _choose_runtime(self, runtime: Runtime) -> None:
         self.runtime = runtime
@@ -1520,8 +1551,9 @@ class MainWindow(QMainWindow):
     def _show_runtime(self) -> None:
         if hasattr(self, "runtime_label"):
             self.runtime_label.setText(
-                f"OpenFOAM: {self.runtime.label}" if self.runtime else "OpenFOAM: not found"
-            )
+                f"OpenFOAM: {self.runtime.label}" if self.runtime
+                else 'OpenFOAM: not found. <a href="check">Check the set-up</a>'
+            )  # fmt: skip
 
     # ------------------------------------------------------------------- jobs
 
@@ -1729,11 +1761,8 @@ class MainWindow(QMainWindow):
             self.notify("Not saved", f"The project cannot be saved, so nothing is started: {self._save_problem}.", "error")
             return False
         if self.runtime is None:
-            QMessageBox.warning(
-                self, "OpenFOAM not found",
-                "No OpenFOAM installation was found.\n\nOn Windows, install OpenFOAM inside WSL "
-                "(Ubuntu) and choose OpenFOAM > Search again. See the README for the commands.",
-            )  # fmt: skip
+            self.statusBar().showMessage("Nothing was started: OpenFOAM was not found on this computer.", 10000)
+            self.check_setup()  # it says what is missing and what to type
             return False
         return True
 
@@ -2467,11 +2496,11 @@ class MainWindow(QMainWindow):
         waiting.setWindowModality(Qt.WindowModality.WindowModal)
         ends: list[float] = []
         try:
-            for done, time in enumerate(times):
+            for done, saved in enumerate(times):
                 waiting.setValue(done)
                 if waiting.wasCanceled():
                     return
-                data = results.read(time)
+                data = results.read(saved)
                 if shown.field in BED_FIELDS:
                     self._add_bed_shear(data, say=False)
                 ends += self.viewer.range_of(data, types, shown, sel["mode"], sel["normal"], sel["position"]) or ()

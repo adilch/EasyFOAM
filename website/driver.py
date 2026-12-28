@@ -259,6 +259,24 @@ class Driver:
         self.dialog.show()
         self.settle(0.5)
 
+    def show_setup_check(self) -> None:
+        """Open the set-up check (without blocking) as a computer without Linux and OpenFOAM shows it."""
+        from easyfoam import setupcheck
+        from easyfoam.gui.setupcheck import SetupDialog
+
+        self.close_dialog()
+        distros, paraview = setupcheck.runtime.wsl_distros, setupcheck.external.find_paraview
+        setupcheck.runtime.wsl_distros = lambda timeout=20.0: []  # a new computer, whatever this one has
+        setupcheck.external.find_paraview = lambda: None
+        try:
+            items = setupcheck.check_setup("win32")
+        finally:
+            setupcheck.runtime.wsl_distros, setupcheck.external.find_paraview = distros, paraview
+        self.dialog = SetupDialog(self.w, items=items, at_start=True)
+        self.dialog.setModal(False)
+        self.dialog.show()
+        self.settle(0.5)
+
     def close_dialog(self) -> None:
         if self.dialog is not None:
             self.dialog.close()
@@ -482,6 +500,7 @@ class Driver:
             self.w.resize(*WINDOW)
             self.settle(0.8)
         if step.screen == "Welcome":
+            self.close_dialog()
             if self.w.project is not None:
                 self.w.close_project()
         elif step.screen != "Dialog":

@@ -8,6 +8,10 @@ def open_sphere(d):
     d.view("iso")
 
 
+def a_new_computer(d):
+    d.show_setup_check()
+
+
 TUTORIAL = Tutorial(
     slug="getting-started",
     title="Install and first look",
@@ -22,12 +26,13 @@ industry and research. EasyFOAM does not contain OpenFOAM: it drives the ordinar
 install yourself, and it leaves an ordinary OpenFOAM case in your project folder. Nothing is locked
 in, and there are no limits on the size of a case or the number of processor cores.
 
-So there are two things to install: OpenFOAM, and EasyFOAM itself.
+So there are two things to install: EasyFOAM itself, and OpenFOAM. EasyFOAM comes first here,
+because it then tells you what is still missing and what to type.
 """,
     learn=[
-        "install OpenFOAM on Windows (inside WSL) or on Linux",
         "install and start EasyFOAM",
-        "check that EasyFOAM has found OpenFOAM",
+        "let its set-up check tell you what is missing",
+        "install OpenFOAM on Windows (inside WSL) or on Linux",
         "find your way round the window",
     ],
     steps=[
@@ -36,63 +41,79 @@ So there are two things to install: OpenFOAM, and EasyFOAM itself.
             text="""
 - Windows 10 or 11, or Linux.
 - About 3 GB of free disk space for OpenFOAM.
-- [Python](https://www.python.org/downloads/) 3.11 or newer.
+- On Linux only: [Python](https://www.python.org/downloads/) 3.11 or newer. The installer for Windows brings its own.
 - Optional: [ParaView](https://www.paraview.org/download/) for films, streamlines and other detailed pictures.
 """,
         ),
         Step(
+            title="Install EasyFOAM",
+            text="""
+On **Windows**, download `EasyFOAM-…-setup.exe` from the
+[latest release](https://github.com/adilch/EasyFOAM/releases/latest) and run it. It asks for no
+administrator rights. Then start **EasyFOAM** from the Start menu.
+
+On **Linux**, download the EasyFOAM source, open a terminal in its folder, and install it into a
+private Python environment:
+
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[gui,cad]"
+.venv/bin/python -m easyfoam.gui.app
+```
+
+The last line starts it.
+""",
+            tip="The installer is not signed. If Windows says *Windows protected your PC*, click **More info** and then **Run anyway**.",
+        ),
+        Step(
+            title="Let it check the set-up",
+            text="""
+At its first start EasyFOAM looks for OpenFOAM. On a computer that does not have it yet, the
+**set-up check** opens by itself. It lists what is missing, in the order to install it, and for each
+thing the commands to type and where to type them. You can open it at any time with
+**OpenFOAM › Check the set-up…**.
+""",
+            screen="Dialog",
+            before=a_new_computer,
+            marks=[
+                Mark("dlg.rows[0].commands", "First, Linux inside Windows. This command goes into PowerShell, opened as administrator.", "centre"),
+                Mark("dlg.rows[0].copy", "**Copy** puts the command on the clipboard: paste it with a right-click in PowerShell.", "left"),
+                Mark("dlg.rows[1].copy", "Then OpenFOAM. These two go into the Ubuntu window, one after the other.", "left"),
+                Mark("dlg.again", "**Check again** when you have done a step. A green tick means it is there.", "top"),
+            ],
+        ),
+        Step(
             title="Install OpenFOAM",
             text="""
-On **Windows**, OpenFOAM runs inside WSL, the Linux system that Windows provides. Open PowerShell and
-install Ubuntu:
+These are the commands the set-up check gives you. On **Windows**, OpenFOAM runs inside WSL, the
+Linux system that Windows provides. Open PowerShell as administrator (right-click the Start button,
+then *Terminal (Admin)*) and install Ubuntu:
 
 ```
 wsl --install -d Ubuntu-24.04
 ```
 
-Restart the computer if Windows asks you to, start **Ubuntu** from the Start menu, and choose a user
-name and a password when it asks. Then, in the Ubuntu window (or in a terminal on a Linux computer),
-install OpenFOAM:
+Restart the computer if Windows asks you to. Ubuntu then opens and asks for a user name and a
+password of your own choice. Remember the password: the next step asks for it. Then, in the Ubuntu
+window (or in a terminal on a Linux computer), install OpenFOAM:
 
 ```
 curl -s https://dl.openfoam.com/add-debian-repo.sh | sudo bash
-sudo apt-get install openfoam2506-default
+sudo apt-get install -y openfoam2506-default
 ```
 
-That is all: you do not need to start OpenFOAM yourself. EasyFOAM finds it.
+That is all: you do not need to start OpenFOAM yourself. Press **Check again**, and EasyFOAM finds it.
 """,
             tip="EasyFOAM is tested with OpenFOAM v2506 from openfoam.com. Other recent versions from the same source should work too.",
         ),
         Step(
-            title="Install EasyFOAM",
+            title="The start page",
             text="""
-Download the EasyFOAM source and open a terminal (PowerShell on Windows) in its folder. Create a
-private Python environment for it and install EasyFOAM into that:
-
-```
-python -m venv .venv
-.venv\\Scripts\\python -m pip install -e ".[gui]"
-```
-
-On Linux the second line starts with `.venv/bin/python`. To import STEP and IGES files from CAD
-programs as well, install `".[gui,cad]"` instead.
-""",
-        ),
-        Step(
-            title="Start it",
-            text="""
-On Windows, double-click **EasyFOAM.cmd** in the EasyFOAM folder. On any system you can also start
-it from the terminal:
-
-```
-.venv\\Scripts\\python -m easyfoam.gui.app
-```
-
-The start page appears. Look at the bottom right corner first.
+Close the set-up check. This is the start page; look at the bottom right corner first.
 """,
             screen="Welcome",
             marks=[
-                Mark("w.runtime_label", "EasyFOAM has found OpenFOAM. If this says *not found*, check the installation above, then use **OpenFOAM › Search again**.", "left"),
+                Mark("w.runtime_label", "EasyFOAM has found OpenFOAM. If this says *not found*, click **Check the set-up** beside it.", "left"),
                 Mark("w.welcome.example_buttons['sphere']", "Ready-made examples. Each has a tutorial on this site."),
                 Mark("w.welcome.new_button", "**New project** starts from nothing."),
                 Mark("w.welcome.no_recent", "Projects you have worked on are listed here for quick access.", "left"),

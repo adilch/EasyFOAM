@@ -127,6 +127,17 @@ def load_appearance() -> tuple[str, float]:
     return theme, float(size) if isinstance(size, (int, float)) and 6 <= size <= 20 else 9.5
 
 
+def load_setup_check_at_start() -> bool:
+    """Whether the set-up check shows itself at the start for as long as OpenFOAM is missing (it does at first)."""
+    return _read().get("setup_check_at_start") is not False
+
+
+def save_setup_check_at_start(show: bool) -> None:
+    data = _read()
+    data["setup_check_at_start"] = bool(show)
+    _write(data)
+
+
 def save_appearance(theme: str, text_size: float) -> None:
     data = _read()
     data["theme"], data["text_size"] = theme, text_size

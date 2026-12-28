@@ -1,5 +1,6 @@
 """Command line: the same operations as the GUI, scriptable.
 
+    easyfoam check-setup              is everything there that EasyFOAM needs, and what to type if not
     easyfoam runtimes                 list OpenFOAM installations found
     easyfoam new CASE [--example X]   create a project folder
     easyfoam import-stl CASE FILE     add an STL surface
@@ -92,12 +93,20 @@ def _run_job(case: Path, project: Project, name: str, steps, parse_step=None) ->
     return 1
 
 
+def cmd_check_setup(args) -> int:
+    from easyfoam.setupcheck import as_text, check_setup, ready
+
+    items = check_setup()
+    print(as_text(items))
+    return 0 if ready(items) else 1
+
+
 def cmd_runtimes(args) -> int:
     found = detect_runtimes()
     for rt in found:
         print(f"{rt.label}\n    {rt.bashrc}")
     if not found:
-        print("No OpenFOAM installation found.")
+        print("No OpenFOAM installation found. 'easyfoam check-setup' says what is missing and what to type.")
     return 0
 
 
@@ -492,6 +501,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"easyfoam {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("check-setup", help="is everything there that EasyFOAM needs (WSL, OpenFOAM), and what to type "
+                   "if not").set_defaults(func=cmd_check_setup)  # fmt: skip
     sub.add_parser("runtimes", help="list OpenFOAM installations").set_defaults(func=cmd_runtimes)
 
     p = sub.add_parser("new", help="create a project folder")

@@ -102,6 +102,8 @@ def _run(args: argparse.Namespace, watch, crashed) -> int:
     style.apply_style(app)
     window = MainWindow()
     window.watch, watch.window = watch, window
+    if args.snapshot:
+        window._offer_setup_check = False  # a picture of the window, not of a dialog over it
     window.show()
     if crashed is not None and not args.snapshot:
         watch.show_crash(crashed)
@@ -124,13 +126,22 @@ def _run(args: argparse.Namespace, watch, crashed) -> int:
         for index in range(window.bottom.count()):
             if window.bottom.tabText(index) == args.tab:
                 window.bottom.setCurrentIndex(index)
+    failed: list[Exception] = []
     if args.snapshot:
         def snap() -> None:
-            save_snapshot(window, Path(args.snapshot))
-            window.close()
+            try:
+                save_snapshot(window, Path(args.snapshot))
+            except Exception as exc:  # no picture: say so and end, instead of staying open with nobody watching
+                from easyfoam.gui import crash
+
+                crash.log.error("The picture of the window could not be saved", exc_info=exc)
+                failed.append(exc)
+            finally:
+                window.close()
 
         QTimer.singleShot(args.delay, snap)
-    return app.exec()
+    code = app.exec()
+    return 1 if failed else code
 
 
 if __name__ == "__main__":

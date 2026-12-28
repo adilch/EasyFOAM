@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "easyfoam"
-version = "0.16.0"
+version = "0.16.1"
 description = "An open-source desktop front-end for OpenFOAM: geometry, meshing, case setup, run and results in one window."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -28,11 +28,14 @@ gui = [
     "pyqtgraph>=0.13",
 ]
 cad = [
-    "gmsh>=4.11",  # STEP / IGES / BREP import
+    "gmsh>=4.11,<5",  # STEP / IGES / BREP import; 5.0 changed its licence from GPL to AGPL
 ]
 movie = [
     "pillow>=10",  # animated pictures (GIF)
     "imageio-ffmpeg>=0.5",  # videos (MP4): brings the ffmpeg encoder
+]
+package = [
+    "pyinstaller>=6.20",  # the Windows program and its installer: python packaging/build.py
 ]
 dev = [
     "pytest>=8",

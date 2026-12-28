@@ -59,7 +59,7 @@ current version, through WSL or natively), keeps **plain case folders** that
 remain usable by hand, and has no cell or core limits. That is the space
 EasyFOAM aims at. If that distinction does not matter to you, use BARAM.
 
-## Where EasyFOAM stands (v0.16.0)
+## Where EasyFOAM stands (v0.16.1)
 
 Legend: done = works and is tested end to end; partial; planned = see roadmap.
 
@@ -137,6 +137,8 @@ Legend: done = works and is tested end to end; partial; planned = see roadmap.
 | Safe saves (whole or not at all), earlier versions to go back to, a lock against two windows, newer projects left alone | done |
 | Failed runs explained in plain words, with the change that repairs them applied by a button | done |
 | Crash report: errors shown, logged and turned into a report without private names, for a GitHub issue | done |
+| Installer for Windows (no Python, no administrator rights), with the command line and the tutorials | done |
+| Set-up check: is WSL and OpenFOAM there, and the commands to type for what is missing | done |
 | Undo and redo; numbers typed with units and arithmetic; time a run still needs, alert when it ends | done |
 | Drag and drop of projects, geometry and surveys; project templates; tutorial for each step | done |
 | One-click report (HTML or PDF): inputs, mesh, run, monitors, pictures, plots, checks against theory | done |

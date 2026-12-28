@@ -8,7 +8,7 @@ Geometry, meshing, case set-up, running and results in one window, driving
 
 ![EasyFOAM showing a hydraulic jump below a sluice gate, with its long section](docs/images/Workspace.png)
 
-Status: **v0.16.0, alpha.** The whole loop works for incompressible flow around
+Status: **v0.16.1, alpha.** The whole loop works for incompressible flow around
 bodies, inside pipes and ducts, and with a free water surface (weirs, spillways,
 dam breaks, channels, river reaches, hydraulic structures), including gates that
 move and bodies that float; see [what works](#what-works-today) and the
@@ -126,14 +126,30 @@ python -m website check     # are the pages up to date and all pictures there?
 The site is plain files with relative links, so it can be hosted anywhere; on GitHub, choose
 *Settings > Pages > Deploy from a branch > main, /docs*.
 
-## Requirements
+## Install
 
-- Windows 10/11 with WSL 2, or Linux.
+### Windows: the installer
+
+1. Download `EasyFOAM-<version>-setup.exe` from the
+   [latest release](https://github.com/adilch/EasyFOAM/releases/latest) and run it.
+   It needs no administrator rights and no Python.
+2. Start **EasyFOAM** from the Start menu. If OpenFOAM is not on the computer yet, the
+   **set-up check** opens: it lists what is missing, in the order to install it, with the
+   commands to type and a *Copy* button for each. It is also under *OpenFOAM > Check the set-up…*.
+
+The installer is not signed, so Windows may say "Windows protected your PC": choose *More info*,
+then *Run anyway*. Each release gives the SHA-256 of the file; `Get-FileHash` in PowerShell shows
+that of your download.
+
+### What does the calculating
+
+EasyFOAM draws, sets up and shows; the calculating is done by OpenFOAM, which you install yourself:
+
+- Windows 10/11 with WSL 2 (Linux inside Windows), or Linux.
 - OpenFOAM from openfoam.com (tested with v2506).
-- Python 3.11 or newer.
 - Optional: [ParaView](https://www.paraview.org) for detailed post-processing.
 
-OpenFOAM inside WSL (Ubuntu), if you do not have it yet:
+OpenFOAM inside WSL (Ubuntu), if you do not have it yet. In PowerShell as administrator:
 
 ```bash
 wsl --install -d Ubuntu-24.04
@@ -143,12 +159,14 @@ then, inside Ubuntu:
 
 ```bash
 curl -s https://dl.openfoam.com/add-debian-repo.sh | sudo bash
-sudo apt-get install openfoam2506-default
+sudo apt-get install -y openfoam2506-default
 ```
 
-## Install
+`easyfoam check-setup` says in a terminal what the set-up check says in the window.
 
-With [uv](https://docs.astral.sh/uv/):
+### From source (Linux, or to work on the code)
+
+Python 3.11 or newer. With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv venv --python 3.13 .venv
@@ -158,10 +176,11 @@ uv pip install --python .venv/Scripts/python.exe -e ".[gui,dev]"
 (on Linux the interpreter is `.venv/bin/python`), or with plain pip:
 `pip install -e ".[gui]"`. Add the `cad` extra (`.[gui,cad]`) to import STEP and IGES files, and the
 `movie` extra (`.[gui,movie]`) to save animations as MP4 (animated GIFs need nothing more).
+Reading CAD files on Linux also takes `sudo apt-get install libglu1-mesa libxft2 libxcursor1 libxinerama1`.
 
 ## Use
 
-Desktop application:
+Desktop application: **EasyFOAM** in the Start menu, or from source:
 
 ```bash
 .venv/Scripts/python.exe -m easyfoam.gui.app
@@ -173,9 +192,11 @@ sluice gate, a floating box, a hydraulic jump, a chlorine contact tank, an ogee 
 stilling basin), press **Generate mesh** (F5) and **Run** (F6). The steps on the left go in order: Geometry, Mesh,
 Physics, Boundaries, Run, Results.
 
-Command line, same operations:
+Command line, same operations. The installed program has it as `easyfoam-cli.exe` in its folder
+(`%LOCALAPPDATA%\Programs\EasyFOAM` unless you chose another):
 
 ```bash
+easyfoam check-setup                    # is everything there that EasyFOAM needs, and what to type if not
 easyfoam runtimes                       # which OpenFOAM installations were found
 easyfoam new mycase --example sphere    # create a project
 easyfoam import-stl mycase part.stl --fit
@@ -313,8 +334,24 @@ mycase/
 ```bash
 .venv/Scripts/python.exe -m pytest                    # everything, incl. real OpenFOAM runs
 .venv/Scripts/python.exe -m pytest -m "not openfoam"  # fast tests only
-.venv/Scripts/python.exe -m ruff check easyfoam tests
+.venv/Scripts/python.exe -m ruff check easyfoam website tests packaging
 ```
+
+At every push GitHub runs the fast tests and the lint on Windows and on Linux
+([tests.yml](.github/workflows/tests.yml)). The tests with the real OpenFOAM take hours and stay on
+your own computer.
+
+The Windows program and its installer are built by one command, in an environment of their own
+(the installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
+
+```bash
+uv venv --python 3.13 build/freeze-venv
+uv pip install --python build/freeze-venv/Scripts/python.exe -e ".[gui,cad,movie,package]"
+build/freeze-venv/Scripts/python.exe packaging/build.py     # dist/EasyFOAM-<version>-setup.exe
+```
+
+It starts what it built before it calls it done. A tag `v<version>` makes GitHub build the
+installer the same way and publish it as a release ([installer.yml](.github/workflows/installer.yml)).
 
 Design notes are in [docs/design.md](docs/design.md).
 The tutorials website is described under [Tutorials](#tutorials).

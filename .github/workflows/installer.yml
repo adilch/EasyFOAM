@@ -1,0 +1,101 @@
+# The installer for Windows.
+#   - A tag "v<version>" builds it and publishes a release with the installer attached.
+#   - A push that changes how it is built, or a start by hand (Actions > Windows installer > Run workflow), builds
+#     it and keeps it with the run for a while, to download and try: nothing is published.
+name: Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/installer.yml"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # the program draws in 3D: an OpenGL without a graphics card, for the tests and for the built program
+      - uses: pyvista/setup-headless-display-action@v5
+        with:
+          qt: true
+
+      - name: Install EasyFOAM with all its parts and what builds it
+        run: python -m pip install -e ".[gui,cad,movie,package,dev]"
+
+      - name: The tag is the version the code states
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version=$(python packaging/build.py --print-version)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but easyfoam/__init__.py says $version"
+            exit 1
+          fi
+
+      - name: Fast tests, on the very libraries that get packed
+        run: python -m pytest -m "not openfoam"
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Build the program and its installer; start the program; install, start and uninstall it
+        run: python packaging/build.py --try-installer
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EasyFOAM-installer
+          path: |
+            dist/EasyFOAM-*-setup.exe
+            dist/EasyFOAM-*-setup.exe.sha256
+            dist/window-of-the-built-program.png
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: EasyFOAM-installer
+          path: dist
+
+      - name: Create the release, with the installer and its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          cat > notes.md <<EOF
+          **To install on Windows 10 or 11:** download \`EasyFOAM-$version-setup.exe\` below and run it. No administrator
+          rights are needed. EasyFOAM then checks whether OpenFOAM is there and says what to type if it is not.
+
+          The installer is not signed, so Windows may say "Windows protected your PC": choose *More info*, then
+          *Run anyway*. To be sure the file is the one built here, compare its SHA-256 with
+          \`EasyFOAM-$version-setup.exe.sha256\` (in PowerShell: \`Get-FileHash EasyFOAM-$version-setup.exe\`).
+
+          On Linux, and for working on the code, install from source as the README says.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/EasyFOAM-*-setup.exe dist/EasyFOAM-*-setup.exe.sha256 \
+            --title "EasyFOAM $version" --notes "$(cat notes.md)" --generate-notes --verify-tag

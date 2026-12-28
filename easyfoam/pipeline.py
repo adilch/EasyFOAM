@@ -130,8 +130,7 @@ def runtime_for(project: Project) -> Runtime:
     found = detect_runtimes()
     if not found:
         raise RuntimeError(
-            "No OpenFOAM installation was found. On Windows install OpenFOAM inside WSL "
-            "(see the README), on Linux install an openfoam package."
+            "No OpenFOAM installation was found. 'easyfoam check-setup' says what is missing and what to type."
         )
     return found[0]
 

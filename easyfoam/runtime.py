@@ -118,29 +118,71 @@ def _no_window() -> dict:
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
 
 
+def wsl_distros(timeout: float = 20.0) -> list[str]:
+    """The Linux distributions installed in WSL, those of Docker apart.
+
+    Raises ``OSError`` when Windows has no ``wsl.exe`` and ``subprocess.TimeoutExpired`` when WSL does not answer.
+    A WSL without any distribution answers with an error and a sentence instead of a list: that is an empty list.
+    """
+    listing = subprocess.run(["wsl.exe", "-l", "-q"], capture_output=True, timeout=timeout, **_no_window())
+    if listing.returncode != 0:
+        return []
+    return [name for name in parse_wsl_distros(listing.stdout) if not name.startswith("docker-desktop")]
+
+
+def runtimes_in(distro: str = "", timeout: float = 20.0) -> list[Runtime]:
+    """The OpenFOAM installations in a distribution of WSL, or on this computer itself (``""``)."""
+    probe = "ls -d " + " ".join(BASHRC_GLOBS) + " 2>/dev/null"
+    if distro:
+        out = subprocess.run(
+            ["wsl.exe", "-d", distro, "--", "bash", "-c", probe],
+            capture_output=True, text=True, timeout=timeout, **_no_window(),
+        )  # fmt: skip
+        return runtimes_from_bashrc_paths("wsl", out.stdout.splitlines(), distro)
+    out = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, timeout=timeout)
+    return runtimes_from_bashrc_paths("posix", out.stdout.splitlines())
+
+
 def detect_runtimes(timeout: float = 20.0) -> list[Runtime]:
     """Find OpenFOAM installations on this machine (never raises)."""
-    probe = "ls -d " + " ".join(BASHRC_GLOBS) + " 2>/dev/null"
     found: list[Runtime] = []
     try:
         if sys.platform == "win32":
-            listing = subprocess.run(
-                ["wsl.exe", "-l", "-q"], capture_output=True, timeout=timeout, **_no_window()
-            )
-            for distro in parse_wsl_distros(listing.stdout):
-                if distro.startswith("docker-desktop"):
-                    continue
-                out = subprocess.run(
-                    ["wsl.exe", "-d", distro, "--", "bash", "-c", probe],
-                    capture_output=True, text=True, timeout=timeout, **_no_window(),
-                )  # fmt: skip
-                found += runtimes_from_bashrc_paths("wsl", out.stdout.splitlines(), distro)
+            for distro in wsl_distros(timeout):
+                found += runtimes_in(distro, timeout)
         else:
-            out = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, timeout=timeout)
-            found += runtimes_from_bashrc_paths("posix", out.stdout.splitlines())
+            found += runtimes_in("", timeout)
     except (OSError, subprocess.SubprocessError):
         pass
     return found
+
+
+#: what a working OpenFOAM has to offer: its tools for the mesh, a solver, and the launcher for several processors
+NEEDED_TOOLS = ("blockMesh", "snappyHexMesh", "interFoam", "mpirun")
+
+
+def openfoam_answer(runtime: Runtime, timeout: float = 30.0) -> tuple[str, list[str]]:
+    """Start the environment of an installation: the version it reports ("" if it does not start) and the tools
+    of :data:`NEEDED_TOOLS` it lacks.
+
+    The questions go to bash as a script on its input: nothing of them is read by Windows or by a second shell on
+    the way, so ``$`` and quotes arrive as written.
+    """
+    script = (
+        f"source {runtime.bashrc} >/dev/null 2>&1\n"
+        "echo version=$WM_PROJECT_VERSION\n"
+        f"for tool in {' '.join(NEEDED_TOOLS)}; do command -v $tool >/dev/null 2>&1 || echo missing=$tool; done\n"
+    )
+    argv = ["wsl.exe", "-d", runtime.distro, "-e", "bash", "-s"] if runtime.kind == "wsl" else ["bash", "-s"]
+    out = subprocess.run(argv, input=script.encode(), capture_output=True, timeout=timeout, **_no_window())
+    version, missing = "", []
+    for line in out.stdout.decode("utf-8", errors="replace").splitlines():
+        key, _, value = line.strip().partition("=")
+        if key == "version":
+            version = value
+        elif key == "missing" and value:
+            missing.append(value)
+    return version, missing
 
 
 def render_script(bashrc: str, case_path: str, steps: Sequence[Step]) -> str:

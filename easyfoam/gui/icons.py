@@ -31,7 +31,7 @@ USED = (
     "structure-labyrinth", "structure-basin", "structure-culvert", "structure-fishway", "panel-fold-left",
     "panel-fold-right", "panel-fold-down", "panel-fold-up", "chevrons-left", "chevrons-right", "layout", "undo", "redo",
     "search", "moon", "a-large-small", "file-text", "mouse-pointer-click", "picture-in-picture-2", "layout-template",
-    "result-film", "result-compare", "result-scenario", "result-mesh-study",
+    "result-film", "result-compare", "result-scenario", "result-mesh-study", "list-checks",
 )  # fmt: skip
 
 

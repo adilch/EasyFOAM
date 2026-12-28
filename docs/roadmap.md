@@ -267,7 +267,7 @@ Open items:
   Geometry step wider than its panel.
 - All pictures of the window in the tutorials and the README taken again.
 
-## v0.16 - can the numbers be trusted, and what if (this version)
+## v0.16 - can the numbers be trusted, and what if (done)
 
 - **Mesh sensitivity study.** The project is meshed and run again on two coarser or finer meshes (or
   one), each 1.3 to 2 times the cells in every direction, and the key numbers are set side by side:
@@ -302,11 +302,29 @@ Open items:
 
 Open items:
 
-- Runs that carry on when the window closes; checks of disk space and memory before a run; tests on
-  GitHub at every push; an installer.
+- Runs that carry on when the window closes; checks of disk space and memory before a run.
 - A study steps the mesh as a whole: refinement levels at surfaces stay as they are, so near walls
   the cells shrink with the base mesh only.
 - Scenarios are made one at a time: no sweep over a range of a setting yet.
+
+## v0.16.1 - one download, and checked at every push (this version)
+
+- **An installer for Windows.** One file to download and run, without Python and without
+  administrator rights: the window, the command line (`easyfoam-cli.exe`), the CAD reader, the video
+  encoder and the tutorials, with an entry in the Start menu and an uninstaller. A newer version
+  installs over the older one.
+- **Set-up check.** At its first start, and from *OpenFOAM > Check the set-up…*, EasyFOAM says
+  whether Linux inside Windows (WSL) and OpenFOAM are there, and what else it can use (ParaView, the
+  video encoder, the CAD reader). What is missing comes with the commands to type, where to type
+  them, and a button that copies them. `easyfoam check-setup` says the same in a terminal.
+- **Tests on GitHub at every push**: the fast tests and the lint, on Windows and on Linux. A tag
+  builds the installer, starts the program it holds, installs and uninstalls it, and publishes it as
+  a release.
+
+Open items:
+
+- The installer is not signed, so Windows asks before it runs it.
+- No installer for Linux: there EasyFOAM is installed from source.
 
 ## Next for hydraulics
 
@@ -338,7 +356,6 @@ Open items:
 - Mesh import: Fluent, Gmsh, existing OpenFOAM cases (read boundary and fields).
 - Native Windows back-ends: ESI MinGW build and blueCFD-Core.
 - Foundation-line (openfoam.org) dictionary dialect.
-- Windows installer.
 
 ## Later - rotating machinery and regions
 

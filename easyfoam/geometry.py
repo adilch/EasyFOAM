@@ -145,6 +145,11 @@ def import_cad(
         raise RuntimeError(
             "Reading STEP / IGES files needs the optional gmsh package. Install it with:  pip install gmsh"
         ) from exc
+    except OSError as exc:  # the package is there, but not the system libraries it loads (Linux)
+        raise RuntimeError(
+            f"gmsh, which reads STEP / IGES files, is installed but does not load: {exc}. "
+            "'easyfoam check-setup' says what to install."
+        ) from exc
     source = Path(source)
     name = safe_name(name or source.stem)
     with tempfile.TemporaryDirectory() as folder:
