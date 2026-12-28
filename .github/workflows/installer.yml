@@ -22,6 +22,8 @@ jobs:
     name: Build the installer
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      LP_NUM_THREADS: "0"  # the OpenGL without a graphics card can hang when a program ends on Windows
     steps:
       - uses: actions/checkout@v7
 
@@ -35,9 +37,11 @@ jobs:
       - uses: pyvista/setup-headless-display-action@v5
         with:
           qt: true
+          pyvista: false
+          install-mesa3d-offscreen: false
 
       - name: Install EasyFOAM with all its parts and what builds it
-        run: python -m pip install -e ".[gui,cad,movie,package,dev]"
+        run: python -m pip install -e ".[gui,cad,movie,package,dev]" pytest-github-actions-annotate-failures
 
       - name: The tag is the version the code states
         if: startsWith(github.ref, 'refs/tags/v')

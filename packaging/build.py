@@ -35,7 +35,8 @@ PACKAGING = ROOT / "packaging"
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 #: tools of the build itself and of testing, whose licences do not travel with the program
 NOT_SHIPPED = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile", "pywin32-ctypes", "setuptools", "pip",
-               "wheel", "pytest", "pluggy", "iniconfig", "ruff", "easyfoam"}  # fmt: skip
+               "wheel", "pytest", "pytest-github-actions-annotate-failures", "pluggy", "iniconfig", "ruff",
+               "easyfoam"}  # fmt: skip
 
 
 def version() -> str:

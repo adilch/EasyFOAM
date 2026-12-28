@@ -119,6 +119,14 @@ def test_github_runs_the_fast_tests_and_the_lint_at_every_push():
     assert "contents: read" in tests and "contents: write" not in tests
 
 
+@pytest.mark.parametrize("name", ["tests.yml", "installer.yml"])
+def test_github_draws_the_3d_view_as_a_user_sees_it(name):
+    """The display helper would switch PyVista to "off screen", which leaves the 3D view without its mouse."""
+    workflow = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    helper = workflow.split("pyvista/setup-headless-display-action@")[1].split("- name:")[0]
+    assert "pyvista: false" in helper and "install-mesa3d-offscreen: false" in helper and "qt: true" in helper
+
+
 def test_a_tag_builds_the_installer_and_only_a_tag_publishes_it():
     installer = (ROOT / ".github" / "workflows" / "installer.yml").read_text(encoding="utf-8")
     assert 'tags: ["v*"]' in installer and "workflow_dispatch:" in installer

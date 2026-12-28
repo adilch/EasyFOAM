@@ -166,9 +166,10 @@ def test_boundary_panel_stores_the_edit_under_the_patch_name(qapp):
     assert "inlet" not in project.boundaries  # untouched patches keep their default
 
 
-def test_run_panel_shows_time_step_settings_only_for_transient_solvers(qapp):
+def test_run_panel_shows_time_step_settings_only_for_transient_solvers(qapp, monkeypatch):
     from easyfoam.gui.panels import RunPanel
 
+    monkeypatch.setattr("os.cpu_count", lambda: 8)  # the panel offers no more processors than the computer has
     project = Project(name="x")
     panel = RunPanel()
     panel.load(project)

@@ -57,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
 
         problem = crash.Problem.from_error(exc)
         crash.log.error("Could not start: %s\n%s", problem.title, problem.trace)
+        if args.snapshot:  # started by a script: nobody is there to close a dialog
+            return 1
         _app = QApplication.instance() or QApplication(sys.argv[:1])
         crash.ProblemDialog("EasyFOAM could not start", "This should not happen, whatever your computer is like. "
                             "The report below says where it went wrong.", problem, closing="Close").exec()  # fmt: skip
